@@ -13,8 +13,11 @@
 name: Daily database backup
 
 on:
-  schedule:
-    - cron: "30 0 * * *" # every day 00:30 UTC (02:30-03:30 in Lebanon)
+  # NIGHTLY SCHEDULE IS OFF until the GitHub secrets are added.
+  # To turn it on, remove the "#" in front of the two lines below
+  # (must be done before the store opens):
+  # schedule:
+  #   - cron: "30 0 * * *" # every day 00:30 UTC (02:30-03:30 in Lebanon)
   workflow_dispatch: # "Run workflow" button for a manual backup
 
 permissions:

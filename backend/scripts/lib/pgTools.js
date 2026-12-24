@@ -25,11 +25,16 @@ export const isLocalDatabaseUrl = (url) => {
   }
 };
 
-/** "postgres://user:***@host:5432/db" for logs. */
+/**
+ * Safe description for logs: never the user or password, and for remote
+ * servers the unique part of the host name is hidden
+ * ("***.eu-central-1.aws.neon.tech/neondb").
+ */
 export const describeUrl = (url) => {
   try {
     const u = new URL(url);
-    return `${u.hostname}${u.port ? `:${u.port}` : ''}/${decodeURIComponent(u.pathname.slice(1))}`;
+    const host = isLocalDatabaseUrl(url) ? u.hostname : u.hostname.replace(/^[^.]+/, '***');
+    return `${host}${u.port ? `:${u.port}` : ''}/${decodeURIComponent(u.pathname.slice(1))}`;
   } catch {
     return '(invalid DATABASE_URL)';
   }
@@ -106,8 +111,11 @@ export const run = (command, args, { env, label = path.basename(command) } = {})
 
 /** A pg client for scripts (SSL for remote hosts, certificate checked). */
 export const connect = async (url) => {
+  // sslmode is removed so the explicit `ssl` option below decides (full certificate check).
+  const clean = new URL(url);
+  clean.searchParams.delete('sslmode');
   const client = new pg.Client({
-    connectionString: url,
+    connectionString: clean.toString(),
     ssl: isLocalDatabaseUrl(url) ? false : { rejectUnauthorized: true },
   });
   await client.connect();
