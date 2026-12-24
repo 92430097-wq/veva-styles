@@ -105,6 +105,10 @@ export default function Signup() {
               {submitting && <span className="spinner-border spinner-border-sm me-2" />}
               Sign up
             </button>
+            <p className="small text-muted text-center mt-2 mb-0">
+              By signing up you accept our <Link to="/terms">terms of sale</Link> and{' '}
+              <Link to="/privacy">privacy policy</Link>.
+            </p>
           </form>
           <p className="text-center small mt-4 mb-0">
             Already have an account? <Link to="/login" state={location.state}>Log in</Link>

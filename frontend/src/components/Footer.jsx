@@ -72,6 +72,8 @@ export default function Footer() {
         <hr />
         <p className="small text-center mb-0">
           &copy; {new Date().getFullYear()} Veva Styles. All rights reserved.
+          <span className="mx-2">·</span><Link to="/privacy">Privacy policy</Link>
+          <span className="mx-2">·</span><Link to="/terms">Terms of sale</Link>
         </p>
       </div>
     </footer>
