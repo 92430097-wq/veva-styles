@@ -5,7 +5,8 @@
 #     the original (row counts, ids, row checksums, sequences): a backup that
 #     does not restore makes the job fail
 #  3. uploaded to a PRIVATE Backblaze B2 bucket (Frankfurt / EU Central); the
-#     bucket's lifecycle rule deletes files older than 30 days
+#     bucket keeps every backup ("Keep all versions"); nothing is deleted
+#     automatically
 #
 # If any step fails, GitHub e-mails you ("Run failed"). Backups are never
 # stored in git. Secrets are set in GitHub: Settings -> Secrets and variables
@@ -50,22 +51,25 @@ jobs:
       RESTORE_CHECK_URL: postgres://postgres:restorecheck@localhost:5432/postgres
       B2_BUCKET: ${{ secrets.B2_BUCKET }}
       B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      # Raw values; cleaned and checked by .github/scripts/b2-secrets.sh
+      B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
 
     steps:
-      - name: Check that every secret is set
+      - uses: actions/checkout@v4
+
+      - name: Check that every secret is set and well formed
         run: |
           missing=""
-          for name in PROD_DATABASE_URL BACKUP_PASSPHRASE B2_BUCKET B2_ENDPOINT AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+          for name in PROD_DATABASE_URL BACKUP_PASSPHRASE; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
-            echo "::error::Missing GitHub secrets:$missing (AWS_* come from B2_KEY_ID / B2_APPLICATION_KEY)"
+            echo "::error::Missing GitHub secrets:$missing"
             exit 1
           fi
-
-      - uses: actions/checkout@v4
+          # Fails here (before the backup) if a B2 secret looks wrong.
+          source .github/scripts/b2-secrets.sh
 
       - uses: actions/setup-node@v4
         with:
@@ -96,8 +100,7 @@ jobs:
 
       - name: Upload to Backblaze B2 (private bucket)
         run: |
-          region=$(echo "$B2_ENDPOINT" | sed -E 's#https?://s3\.([^.]+)\..*#\1#')
-          export AWS_DEFAULT_REGION="$region"
+          source .github/scripts/b2-secrets.sh
           aws s3 cp backup-out/ "s3://$B2_BUCKET/daily/" --recursive --endpoint-url "$B2_ENDPOINT" --only-show-errors
           echo "Uploaded:"
           for f in backup-out/*; do

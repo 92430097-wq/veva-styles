@@ -43,11 +43,15 @@ jobs:
       RESTORE_CHECK_URL: postgres://postgres:restorecheck@localhost:5432/postgres
       B2_BUCKET: ${{ secrets.B2_BUCKET }}
       B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      # Raw values; cleaned and checked by .github/scripts/b2-secrets.sh
+      B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the Backblaze B2 secrets
+        run: source .github/scripts/b2-secrets.sh
 
       - uses: actions/setup-node@v4
         with:
@@ -80,7 +84,7 @@ jobs:
 
       - name: Upload the backup to Backblaze B2
         run: |
-          export AWS_DEFAULT_REGION=$(echo "$B2_ENDPOINT" | sed -E 's#https?://s3\.([^.]+)\..*#\1#')
+          source .github/scripts/b2-secrets.sh
           aws s3 cp backup-out/ "s3://$B2_BUCKET/pre-migrate/" --recursive --endpoint-url "$B2_ENDPOINT" --only-show-errors
 
       - name: Apply migrations

@@ -304,7 +304,7 @@ Rules built into the code:
 - Placing an order carries a checkout id, so a double click or a retry while the server wakes up can never create two orders.
 
 ### Production backups (GitHub Actions → Backblaze B2)
-[.github/workflows/backup.yml](.github/workflows/backup.yml) runs every night. It dumps the Neon database, encrypts the dump (AES-256), restores it into a temporary PostgreSQL to prove it is complete, and uploads it to a private B2 bucket that keeps 30 days. If a run fails, GitHub e-mails you.
+[.github/workflows/backup.yml](.github/workflows/backup.yml) runs every night. It dumps the Neon database, encrypts the dump (AES-256), restores it into a temporary PostgreSQL to prove it is complete, and uploads it to a private B2 bucket. The bucket is set to "Keep all versions", so backups are never deleted automatically (each one is small; B2 bills only above 10 GB). If a run fails, GitHub e-mails you.
 
 Production migrations run only by hand: **Actions → Migrate production database → Run workflow → type `MIGRATE`**. That workflow backs up, checks the backup, uploads it, then migrates.
 
