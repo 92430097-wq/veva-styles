@@ -39,7 +39,21 @@ const setWaking = (delta) => {
   if (before !== after) window.dispatchEvent(new CustomEvent('api:waking', { detail: after }));
 };
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Requests waiting to retry. As soon as one request gets an answer, the
+// server is awake, so the others retry immediately instead of finishing
+// their back-off (this also hides the banner right away).
+let waiting = [];
+const waitBeforeRetry = (ms) =>
+  new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      waiting = waiting.filter((fn) => fn !== done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    waiting.push(done);
+  });
+const serverAnswered = () => [...waiting].forEach((done) => done());
 
 /** Start waking the API as soon as the site opens (no database involved). */
 export const wakeServer = () => {
@@ -63,10 +77,12 @@ async function request(path, { method = 'GET', body, params, idempotent = false 
   const retryOnNetworkError = method === 'GET' || idempotent;
   const startedAt = Date.now();
   let markedSlow = false;
-  const slowTimer = setTimeout(() => {
+  const markSlow = () => {
+    if (markedSlow) return; // count each request at most once
     markedSlow = true;
     setWaking(+1);
-  }, SLOW_AFTER_MS);
+  };
+  const slowTimer = setTimeout(markSlow, SLOW_AFTER_MS);
 
   try {
     for (let attempt = 0; ; attempt += 1) {
@@ -85,13 +101,11 @@ async function request(path, { method = 'GET', body, params, idempotent = false 
       const wakeStatus = response && WAKE_STATUSES.has(response.status);
       const retryable = wakeStatus || (networkError && retryOnNetworkError);
       if (retryable && Date.now() - startedAt < RETRY_FOR_MS) {
-        if (!markedSlow) {
-          markedSlow = true;
-          setWaking(+1);
-        }
-        await sleep(Math.min(2000 + attempt * 1000, 5000));
+        markSlow();
+        await waitBeforeRetry(Math.min(2000 + attempt * 1000, 5000));
         continue;
       }
+      if (response) serverAnswered();
 
       if (networkError) {
         throw new ApiError(
