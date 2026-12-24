@@ -19,3 +19,8 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Database backups (never commit)
+backend/backups/
+*.dump
+*.dump.gpg

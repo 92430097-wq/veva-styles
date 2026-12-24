@@ -59,14 +59,14 @@ Customers can browse and search the catalog, manage a cart, place orders and tra
 
 | Layer      | Technology |
 |------------|------------|
-| Frontend   | React 19 (Vite), React Router (HashRouter), Bootstrap 5, Bootstrap Icons |
+| Frontend   | React 19 (Vite), React Router (BrowserRouter, clean URLs), Bootstrap 5, Bootstrap Icons |
 | Backend    | Node.js, Express 5 (REST API) |
 | Database   | PostgreSQL (`pg` driver, raw SQL, no ORM) |
 | Auth       | bcryptjs, jsonwebtoken (JWT) |
 | Validation | express-validator |
 | Security   | helmet, cors, morgan |
 | Extras     | nodemailer (e-mail), Twilio REST API via `fetch` (SMS) |
-| Hosting    | GitHub Pages (frontend, `gh-pages`), Render (API + PostgreSQL) |
+| Hosting    | Render Static Site (frontend), Render web service (API), Neon PostgreSQL; all in Frankfurt |
 
 ---
 
@@ -75,12 +75,12 @@ Customers can browse and search the catalog, manage a cart, place orders and tra
 ```
 .
 ├── backend/
-│   ├── scripts/smokeTest.js        # end-to-end API test (npm run test:smoke)
+│   ├── scripts/smokeTest.js        # end-to-end API test (run with: npm test)
 │   ├── src/
 │   │   ├── config/env.js           # reads .env into one config object
 │   │   ├── db/
-│   │   │   ├── schema.sql          # CREATE TABLE IF NOT EXISTS ...
-│   │   │   ├── init.js             # runs schema + seeds admin and sample data
+│   │   │   ├── migrations/         # numbered SQL migrations (never edited once applied)
+│   │   │   ├── init.js             # startup check: migrations applied, admin exists
 │   │   │   ├── seedData.js         # 5 categories, 15 products
 │   │   │   └── pool.js             # pg Pool + transaction helper
 │   │   ├── middleware/             # auth (authenticate/authorize), validate, errorHandler
@@ -240,58 +240,35 @@ Protected routes need the header `Authorization: Bearer <token>`.
 ## Local setup
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) 18 or newer
-- [PostgreSQL](https://www.postgresql.org/download/) 14 or newer
+- [Node.js](https://nodejs.org/) 20 or newer
+- [PostgreSQL](https://www.postgresql.org/download/) 16 or newer (18 recommended; includes `pg_dump` / `pg_restore`)
 - Git
 
-### 1. Install PostgreSQL and create the database
-1. Install PostgreSQL. On Windows, use the installer from postgresql.org and remember the password you choose for the `postgres` user.
-2. Open **SQL Shell (psql)** or pgAdmin and run:
-   ```sql
-   CREATE DATABASE veva_styles_dev;
-   ```
-   You do **not** need to create tables: the server does it automatically on first start.
+### 1. Create a local database
+Your laptop always uses a database **on this computer**. The server refuses to start in development if `DATABASE_URL` points anywhere else, so the real store data can never be touched by accident.
 
-### 2. Clone the repository
-```bash
-git clone https://github.com/<your-username>/<repo-name>.git
-cd <repo-name>
+Open **SQL Shell (psql)** or pgAdmin and run:
+```sql
+CREATE DATABASE veva_styles_dev;
 ```
 
-### 3. Backend
+### 2. Backend
 ```bash
 cd backend
 npm install
 cp .env.example .env        # on Windows: copy .env.example .env
 ```
-Edit `backend/.env`, at minimum:
-```env
-DATABASE_URL=postgres://postgres:<your-password>@localhost:5432/veva_styles_dev
-DB_SSL=false
-JWT_SECRET=<any long random string>
-CLIENT_URL=http://localhost:5173
-```
-Start the API:
+Edit `backend/.env`: set `DATABASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` (see the comments in [.env.example](backend/.env.example)). Then:
 ```bash
-npm run dev      # with auto-reload (nodemon)
-# or
-npm start
+npm run db:migrate   # creates the tables (takes a backup first if the database has data)
+npm run db:seed      # optional: 15 sample products, local databases only
+npm run dev          # start the API with auto-reload
 ```
-You should see:
-```
-[db] Schema is up to date
-[db] Default admin created: admin@vevastyles.com
-[db] Seeded 5 categories and 15 products
-[server] Veva Styles API running on port 5000
-```
-Check it at http://localhost:5000/api/health.
+Check it at http://localhost:5000/health.
 
-Optional: run the end-to-end API test (66 checks covering auth, RBAC, CRUD and orders) in a second terminal while the server runs:
-```bash
-npm run test:smoke
-```
+On your laptop, e-mails and SMS are **written to the log, never sent** (`NOTIFY_MODE=log`). To test real e-mail, run `npm run test:email -- --send`, which sends one message to `elyasemaan285@gmail.com` only.
 
-### 4. Frontend
+### 3. Frontend
 ```bash
 cd ../frontend
 npm install
@@ -300,70 +277,69 @@ npm run dev
 ```
 Open http://localhost:5173.
 
----
-
-## Deployment
-
-### Backend + database on Render
-
-**Option A: Blueprint (recommended).** The repository contains [`render.yaml`](render.yaml).
-1. Push the repository to GitHub.
-2. In the [Render dashboard](https://dashboard.render.com/) choose **New → Blueprint** and select the repository.
-3. Render creates the **veva-styles-db** PostgreSQL database and the **veva-styles-api** web service. `DATABASE_URL`, `DB_SSL` and `JWT_SECRET` are set automatically.
-4. When asked, fill in the remaining variables:
-   - `CLIENT_URL` = `https://<your-username>.github.io` (the origin only, no path)
-   - `ADMIN_EMAIL`, `ADMIN_PASSWORD`
-   - SMTP / Twilio variables (optional, leave empty to disable)
-5. Wait for the deploy, then open `https://<service>.onrender.com/api/health`.
-
-**Option B: Manual.**
-1. **New → PostgreSQL**, choose the free plan, and create it. Copy the **Internal Database URL**.
-2. **New → Web Service**, connect the repo, then set:
-   - Root directory: `backend`
-   - Build command: `npm install`
-   - Start command: `npm start`
-3. Add the environment variables:
-
-| Variable | Value |
-|----------|-------|
-| `DATABASE_URL` | Internal Database URL from step 1 |
-| `DB_SSL` | `true` |
-| `JWT_SECRET` | a long random string |
-| `JWT_EXPIRES_IN` | `7d` |
-| `CLIENT_URL` | `https://<your-username>.github.io` |
-| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | your admin account |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | optional (e.g. Gmail app password) |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | optional |
-
-> On the free plan the service sleeps after 15 minutes of inactivity. The first request can take about 30-60 seconds to wake it up.
-
-### Frontend on GitHub Pages
-1. Create `frontend/.env` with your Render URL:
-   ```env
-   VITE_API_URL=https://<your-service>.onrender.com
-   ```
-2. Build and deploy:
-   ```bash
-   cd frontend
-   npm run deploy
-   ```
-   This builds the app (`vite build`) and pushes `dist/` to the `gh-pages` branch.
-3. On GitHub: **Settings → Pages → Source: Deploy from a branch → `gh-pages` / root**.
-4. Open `https://<your-username>.github.io/<repo-name>/`.
-
-The app uses `HashRouter` and Vite `base: './'`, so it works in a GitHub Pages sub-folder and page refreshes never return 404.
+### Tests
+```bash
+cd backend
+npm test
+```
+Creates a throwaway database `veva_test_<time>`, starts the API with e-mail and SMS disabled, runs about 100 API checks (auth, permissions, orders, stock, duplicate orders, archiving), then deletes the test database. Test accounts use `@example.com` addresses, which are never e-mailed.
 
 ---
 
-## Default admin login
+## Database: migrations, backups and safety
 
-Created automatically on the first server start from the `ADMIN_*` environment variables:
+| Command (in `backend/`) | What it does |
+|---|---|
+| `npm run db:status` | Lists applied and pending migrations |
+| `npm run db:migrate` | Backup, restore check of that backup, then applies pending migrations (each in a transaction) |
+| `npm run db:backup` | Full backup into `backend/backups/` (git-ignored); encrypted when `BACKUP_PASSPHRASE` is set |
+| `npm run db:verify-backup` | Restores the newest backup into a temporary database and proves it is identical |
+| `npm run db:seed` | Sample products; refuses production and remote databases |
+| `npm run db:copy-to-new` | One-time copy of the local database into an empty `NEW_DATABASE_URL` (Neon), with a full comparison |
 
-| Email | Password |
-|-------|----------|
-| `admin@vevastyles.com` | `Admin@123` |
+Rules built into the code:
+- The server **never** creates, drops, resets or seeds tables on start or redeploy. It only checks that all migrations are applied, and refuses to start if not.
+- Migrations are numbered files in [backend/src/db/migrations](backend/src/db/migrations). Never edit an applied one; add a new file.
+- Products, categories, customers and orders are **archived, never deleted** (admin → Archived → Restore). The database itself refuses `DELETE` and `TRUNCATE` on these tables.
+- Placing an order carries a checkout id, so a double click or a retry while the server wakes up can never create two orders.
 
-> Change `ADMIN_PASSWORD` in production. The admin is created only if no user with `ADMIN_EMAIL` exists yet.
+### Production backups (GitHub Actions → Backblaze B2)
+[.github/workflows/backup.yml](.github/workflows/backup.yml) runs every night. It dumps the Neon database, encrypts the dump (AES-256), restores it into a temporary PostgreSQL to prove it is complete, and uploads it to a private B2 bucket that keeps 30 days. If a run fails, GitHub e-mails you.
+
+Production migrations run only by hand: **Actions → Migrate production database → Run workflow → type `MIGRATE`**. That workflow backs up, checks the backup, uploads it, then migrates.
+
+GitHub secrets needed (Settings → Secrets and variables → Actions): `PROD_DATABASE_URL`, `BACKUP_PASSPHRASE`, `B2_BUCKET`, `B2_ENDPOINT`, `B2_KEY_ID`, `B2_APPLICATION_KEY`.
+
+### Restoring a backup
+1. Download the `.dump.gpg` file from the B2 bucket.
+2. Decrypt it (Git Bash on Windows includes gpg): `gpg --decrypt backup.dump.gpg > backup.dump` and enter `BACKUP_PASSPHRASE`.
+3. Create a new, empty database (for example a new Neon branch or database), then:
+   `pg_restore --no-owner --no-acl --exit-on-error --single-transaction --dbname "<new database URL>" backup.dump`
+4. Point `DATABASE_URL` on Render to the restored database. Never restore on top of the live database.
+
+---
+
+## Deployment (Render + Neon, Frankfurt)
+
+The repository contains a Render Blueprint, [`render.yaml`](render.yaml), with two free services in Frankfurt:
+- **veva-styles-api**: the Node API (health check `/health`, which does not touch the database)
+- **veva-styles**: the React site as a Render Static Site, with a rewrite so `/shop` and `/product/12` work after a refresh
+
+The database is **Neon PostgreSQL** (region: AWS Europe Central 1, Frankfurt); there is no Render database.
+
+1. Render dashboard → **New → Blueprint** → select this repository.
+2. Fill in the values Render asks for:
+   - `veva-styles-api`: `DATABASE_URL` (Neon connection string), `FRONTEND_URL` (the static site URL), `API_URL` (the API URL), `ADMIN_EMAIL`, `ADMIN_PASSWORD` (12+ characters)
+   - `veva-styles`: `VITE_API_URL` (the API URL)
+3. The API refuses to start in production if `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` or `FRONTEND_URL` is missing or weak.
+
+> The free API sleeps after 15 minutes without traffic. The site shows an "Opening the store" banner and retries automatically while it wakes up. An UptimeRobot ping on `/health` every 10 minutes keeps it awake.
+
+---
+
+## Admin login
+
+There is no default admin password. The admin account is created on start from `ADMIN_EMAIL` / `ADMIN_PASSWORD` if no user with that e-mail exists yet; an existing account is never changed.
 
 ---
 

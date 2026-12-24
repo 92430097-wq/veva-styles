@@ -1,17 +1,24 @@
 {
   "name": "veva-styles-backend",
   "version": "1.0.0",
-  "description": "REST API for the Veva Styles men's fashion e-commerce store (Express + PostgreSQL)",
+  "description": "REST API for the Veva Styles men's fashion store (Express + PostgreSQL)",
   "main": "src/server.js",
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "test:smoke": "node scripts/smokeTest.js",
-    "test:email": "node scripts/testEmail.js"
+    "db:status": "node scripts/migrate.js --status",
+    "db:migrate": "node scripts/migrate.js",
+    "db:backup": "node scripts/backup.js",
+    "db:verify-backup": "node scripts/verifyBackup.js",
+    "db:seed": "node scripts/seed.js",
+    "db:copy-to-new": "node scripts/copyDatabase.js",
+    "test:email": "node scripts/testEmail.js",
+    "test": "node scripts/runApiTests.js",
+    "test:api": "node scripts/runApiTests.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "license": "MIT",
   "dependencies": {

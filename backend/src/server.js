@@ -1,17 +1,25 @@
 /**
- * Entry point: prepare the database (schema + seed), then start listening.
+ * Entry point: check the configuration and the database, then start listening.
+ * Nothing here creates, drops or seeds tables (see db/init.js).
  */
 import app from './app.js';
-import config from './config/env.js';
+import config, { checkConfig } from './config/env.js';
 import { initDatabase } from './db/init.js';
 import pool from './db/pool.js';
 import { verifyEmailConfig } from './services/emailService.js';
 
 const start = async () => {
+  const problems = checkConfig();
+  if (problems.length > 0) {
+    console.error('[server] Refusing to start. Fix these environment variables:');
+    problems.forEach((p) => console.error(`  - ${p}`));
+    process.exit(1);
+  }
+
   try {
     await initDatabase();
   } catch (err) {
-    console.error('[server] Could not initialise the database:', err.message);
+    console.error('[server] Database check failed:', err.message);
     process.exit(1);
   }
 

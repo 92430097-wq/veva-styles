@@ -4,7 +4,8 @@ import {
   listUsers,
   getUser,
   changeUserRole,
-  deleteUser,
+  archiveUser,
+  restoreUser,
 } from '../controllers/userController.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
@@ -22,6 +23,8 @@ router.put('/me', updateProfileRules, validate, updateMyProfile);
 router.get('/', authorize('admin'), listUsers);
 router.get('/:id', authorize('admin'), idParam(), validate, getUser);
 router.patch('/:id/role', authorize('admin'), idParam(), changeRoleRules, validate, changeUserRole);
-router.delete('/:id', authorize('admin'), idParam(), validate, deleteUser);
+router.patch('/:id/archive', authorize('admin'), idParam(), validate, archiveUser);
+router.patch('/:id/restore', authorize('admin'), idParam(), validate, restoreUser);
+router.delete('/:id', authorize('admin'), idParam(), validate, archiveUser); // archives, never deletes
 
 export default router;

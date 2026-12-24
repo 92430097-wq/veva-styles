@@ -3,7 +3,7 @@
  * Only product ids, sizes and quantities are sent; the server checks stock
  * and computes the real total from database prices.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ordersApi } from '../api/api';
 import { useAuth } from '../context/AuthContext';
@@ -13,6 +13,40 @@ import ProductImage from '../components/ProductImage';
 import { formatPrice } from '../utils/format';
 
 const PHONE_REGEX = /^\+?[0-9\s-]{7,20}$/;
+const CHECKOUT_KEY = 'veva_checkout_id';
+
+/** Random UUID v4 (crypto.randomUUID needs HTTPS; getRandomValues works everywhere). */
+const newUuid = () => {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+};
+
+/**
+ * One id per checkout attempt, kept in sessionStorage. Pressing "Place order"
+ * twice, retrying after a timeout, or reloading the page sends the same id, so
+ * the server returns the existing order instead of creating a second one.
+ * A different cart gets a new id.
+ */
+const checkoutIdFor = (cartItems) => {
+  const cartHash = JSON.stringify(cartItems.map((i) => [i.productId, i.size || '', i.quantity]));
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CHECKOUT_KEY) || 'null');
+    if (saved && saved.cartHash === cartHash) return saved.id;
+  } catch {
+    // ignore unreadable storage
+  }
+  const id = newUuid();
+  try {
+    sessionStorage.setItem(CHECKOUT_KEY, JSON.stringify({ id, cartHash }));
+  } catch {
+    // storage unavailable (private mode): the id still protects this page's retries
+  }
+  return id;
+};
 
 export default function Checkout() {
   const { user } = useAuth();
@@ -24,6 +58,7 @@ export default function Checkout() {
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const inFlight = useRef(false); // blocks a second click before React re-renders
 
   // Nothing to check out (also covers the moment right after a successful order)
   if (items.length === 0 && !submitting) return <Navigate to="/cart" replace />;
@@ -44,21 +79,31 @@ export default function Checkout() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setServerError('');
-    if (!validate()) return;
+    if (inFlight.current || !validate()) return;
 
+    inFlight.current = true;
     setSubmitting(true);
     try {
       const { order } = await ordersApi.create({
         shipping_address: form.shipping_address.trim(),
         phone: form.phone.trim(),
         items: items.map((i) => ({ product_id: i.productId, quantity: i.quantity, size: i.size || undefined })),
+        client_request_id: checkoutIdFor(items),
       });
+      try {
+        sessionStorage.removeItem(CHECKOUT_KEY);
+      } catch {
+        // ignore
+      }
+      // The cart is cleared only after the server confirmed the order.
       clearCart();
       toast.success(`Order #${order.id} placed successfully! Thank you for shopping with us.`);
       navigate('/dashboard?tab=orders', { replace: true });
     } catch (err) {
+      // The cart is kept; pressing the button again reuses the same checkout id.
       setServerError(err.message);
       setSubmitting(false);
+      inFlight.current = false;
     }
   };
 

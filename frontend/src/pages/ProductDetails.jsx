@@ -46,7 +46,9 @@ export default function ProductDetails() {
   }
 
   const sizes = parseSizes(product.sizes);
-  const outOfStock = product.stock === 0;
+  // An archived product keeps its page (old links, past orders) but cannot be bought.
+  const unavailable = Boolean(product.archived_at);
+  const outOfStock = product.stock === 0 || unavailable;
   // How many of this product are already in the cart (all sizes)
   const inCart = items.filter((i) => i.productId === product.id).reduce((s, i) => s + i.quantity, 0);
   const maxQty = Math.max(0, product.stock - inCart);
@@ -96,7 +98,7 @@ export default function ProductDetails() {
           {/* Stock status */}
           <p className="mb-4">
             {outOfStock ? (
-              <span className="text-danger fw-semibold"><i className="bi bi-x-circle me-1" />Out of stock</span>
+              <span className="text-danger fw-semibold"><i className="bi bi-x-circle me-1" />{unavailable ? 'No longer available' : 'Out of stock'}</span>
             ) : product.stock <= 5 ? (
               <span className="text-accent fw-semibold"><i className="bi bi-exclamation-circle me-1" />Only {product.stock} left in stock</span>
             ) : (

@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ScrollToTop from './components/ScrollToTop';
+import WakingBanner from './components/WakingBanner';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
 
@@ -21,6 +22,7 @@ export default function App() {
   return (
     <>
       <ScrollToTop />
+      <WakingBanner />
       <Navbar />
       <main className="flex-grow-1">
         <Routes>

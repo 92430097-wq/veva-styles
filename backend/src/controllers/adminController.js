@@ -11,8 +11,8 @@ export const getStats = async (req, res) => {
   const [totals, byStatus, lowStock, recent, monthly] = await Promise.all([
     query(
       `SELECT
-         (SELECT COUNT(*) FROM users)    AS total_users,
-         (SELECT COUNT(*) FROM products) AS total_products,
+         (SELECT COUNT(*) FROM users WHERE archived_at IS NULL)    AS total_users,
+         (SELECT COUNT(*) FROM products WHERE archived_at IS NULL) AS total_products,
          (SELECT COUNT(*) FROM orders)   AS total_orders,
          -- Revenue ignores cancelled orders
          (SELECT COALESCE(SUM(total), 0) FROM orders WHERE status <> 'cancelled') AS revenue`
@@ -20,7 +20,7 @@ export const getStats = async (req, res) => {
     query('SELECT status, COUNT(*) AS count FROM orders GROUP BY status'),
     query(
       `SELECT id, name, stock FROM products
-       WHERE stock <= $1
+       WHERE stock <= $1 AND archived_at IS NULL
        ORDER BY stock ASC, name ASC`,
       [LOW_STOCK_THRESHOLD]
     ),

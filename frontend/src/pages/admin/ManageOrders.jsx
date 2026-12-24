@@ -1,10 +1,11 @@
-/** Admin: all orders, filter by status, view items and change the status. */
+/** Admin: all orders, filter by status, view items, change the status, archive / restore. */
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { ordersApi } from '../../api/api';
 import { useToast } from '../../context/ToastContext';
 import Loader from '../../components/Loader';
 import EmptyState from '../../components/EmptyState';
 import StatusBadge from '../../components/StatusBadge';
+import ArchiveToggle from '../../components/ArchiveToggle';
 import { formatDateTime, formatPrice } from '../../utils/format';
 
 const STATUSES = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
@@ -17,15 +18,32 @@ export default function ManageOrders() {
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState(null); // id of the order showing its items
   const [updatingId, setUpdatingId] = useState(null);
+  const [view, setView] = useState('active'); // 'active' | 'archived'
 
   const load = useCallback(() => {
     setLoading(true);
     ordersApi
-      .all({ status: filter })
+      .all({ status: filter, archived: view })
       .then((d) => { setOrders(d.orders); setError(''); })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [filter]);
+  }, [filter, view]);
+
+  const toggleArchive = async (order) => {
+    const archiving = view === 'active';
+    if (archiving && !window.confirm(`Archive order #${order.id}? It will be hidden from this list (nothing is deleted). You can restore it from Archived.`)) return;
+    setUpdatingId(order.id);
+    try {
+      if (archiving) await ordersApi.archive(order.id);
+      else await ordersApi.restore(order.id);
+      setOrders((list) => list.filter((o) => o.id !== order.id));
+      toast.success(`Order #${order.id} ${archiving ? 'archived' : 'restored'}.`);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setUpdatingId(null);
+    }
+  };
 
   useEffect(load, [load]);
 
@@ -50,10 +68,13 @@ export default function ManageOrders() {
     <>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h1 className="h3 section-title mb-0">Orders</h1>
-        <select className="form-select w-auto" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter by status">
-          <option value="">All statuses</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
-        </select>
+        <div className="d-flex flex-wrap gap-2">
+          <ArchiveToggle value={view} onChange={setView} />
+          <select className="form-select w-auto" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter by status">
+            <option value="">All statuses</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+          </select>
+        </div>
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
@@ -95,7 +116,7 @@ export default function ManageOrders() {
                           {updatingId === o.id && <span className="spinner-border spinner-border-sm" />}
                         </div>
                       </td>
-                      <td>
+                      <td className="text-nowrap">
                         <button
                           type="button"
                           className="btn btn-sm btn-link"
@@ -103,6 +124,16 @@ export default function ManageOrders() {
                           aria-expanded={expanded === o.id}
                         >
                           {expanded === o.id ? 'Hide' : 'Details'}
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${view === 'active' ? 'btn-outline-secondary' : 'btn-outline-success'}`}
+                          onClick={() => toggleArchive(o)}
+                          disabled={updatingId === o.id}
+                          aria-label={`${view === 'active' ? 'Archive' : 'Restore'} order ${o.id}`}
+                          title={view === 'active' ? 'Archive' : 'Restore'}
+                        >
+                          <i className={`bi ${view === 'active' ? 'bi-archive' : 'bi-arrow-counterclockwise'}`} />
                         </button>
                       </td>
                     </tr>

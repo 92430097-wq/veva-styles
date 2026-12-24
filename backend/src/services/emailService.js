@@ -5,6 +5,7 @@
  */
 import nodemailer from 'nodemailer';
 import config from '../config/env.js';
+import { emailDecision } from './deliveryGuard.js';
 
 const { host, port, secure, user, pass, from } = config.smtp;
 const isEnabled = Boolean(host && user && pass);
@@ -31,6 +32,10 @@ const describeError = (err) => {
  * the SMTP login actually works, so a wrong password is visible immediately.
  */
 export const verifyEmailConfig = async () => {
+  if (config.notify.mode !== 'send') {
+    console.log('[email] LOG ONLY (NOTIFY_MODE=log): e-mails are written to the log, not sent.');
+    return false;
+  }
   if (!isEnabled) {
     console.log('[email] DISABLED: SMTP_HOST, SMTP_USER or SMTP_PASS is empty in .env.');
     return false;
@@ -67,6 +72,11 @@ const layout = (title, content) => `
  * can never break signup or checkout.
  */
 export const sendEmail = async ({ to, subject, html }) => {
+  const decision = emailDecision(to);
+  if (!decision.send) {
+    console.log(`[email] Not sent (${decision.reason}): "${subject}" to ${to}`);
+    return false;
+  }
   if (!isEnabled) {
     console.log(`[email] Skipped "${subject}" to ${to} (SMTP not configured)`);
     return false;

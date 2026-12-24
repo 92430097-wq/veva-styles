@@ -4,6 +4,8 @@
 import { body, query } from 'express-validator';
 import { idParam } from './commonValidators.js';
 
+export const ARCHIVE_FILTERS = ['active', 'archived', 'all'];
+
 export const SORT_OPTIONS = ['newest', 'oldest', 'price_asc', 'price_desc', 'name'];
 
 /** GET /api/products?search=&category=&sort=&page=&limit= */
@@ -14,6 +16,7 @@ export const listProductsRules = [
   query('page').optional().isInt({ min: 1 }).withMessage('Page must be 1 or more.').toInt(),
   query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100.').toInt(),
   query('inStock').optional().isBoolean().withMessage('inStock must be true or false.').toBoolean(),
+  query('archived').optional().isIn(ARCHIVE_FILTERS).withMessage(`archived must be one of: ${ARCHIVE_FILTERS.join(', ')}.`),
 ];
 
 /** Body rules shared by POST (create) and PUT (full update). */

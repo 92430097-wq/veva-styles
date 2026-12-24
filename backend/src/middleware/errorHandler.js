@@ -19,9 +19,11 @@ const fromPostgresError = (err) => {
         return ApiError.conflict('An account with this email already exists.');
       }
       if (err.constraint === 'categories_name_key') {
-        return ApiError.conflict('A category with this name already exists.');
+        return ApiError.conflict('A category with this name already exists (check the Archived list too).');
       }
       return ApiError.conflict('This record already exists.');
+    case 'P0001': // raised by the no-delete triggers (migration 002)
+      return ApiError.conflict('Records cannot be deleted. Archive them instead.');
     case '23503': // foreign_key_violation
       return ApiError.badRequest('A referenced record does not exist (for example an invalid category).');
     case '23514': // check_violation

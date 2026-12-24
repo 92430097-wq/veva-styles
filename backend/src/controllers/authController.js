@@ -38,7 +38,7 @@ export const login = async (req, res) => {
   const { email, password } = req.body;
 
   const { rows } = await query(
-    `SELECT ${PUBLIC_USER_COLUMNS}, password_hash FROM users WHERE email = $1`,
+    `SELECT ${PUBLIC_USER_COLUMNS}, password_hash, archived_at FROM users WHERE email = $1`,
     [email]
   );
   const found = rows[0];
@@ -50,7 +50,11 @@ export const login = async (req, res) => {
     throw ApiError.unauthorized('Invalid email or password.');
   }
 
-  const { password_hash: _ignored, ...user } = found;
+  if (found.archived_at) {
+    throw ApiError.forbidden('This account has been deactivated. Please contact the store.');
+  }
+
+  const { password_hash: _ignored, archived_at: _archived, ...user } = found;
   res.json({ token: signToken(user), user });
 };
 

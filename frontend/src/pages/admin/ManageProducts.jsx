@@ -1,4 +1,4 @@
-/** Admin: list, search, add, edit and delete products (add/edit in a modal form). */
+/** Admin: list, search, add, edit, archive and restore products (add/edit in a modal form). Nothing is deleted. */
 import { useCallback, useEffect, useState } from 'react';
 import { categoriesApi, productsApi } from '../../api/api';
 import { useToast } from '../../context/ToastContext';
@@ -7,6 +7,7 @@ import EmptyState from '../../components/EmptyState';
 import ProductImage from '../../components/ProductImage';
 import Pagination from '../../components/Pagination';
 import Modal, { ConfirmModal } from '../../components/Modal';
+import ArchiveToggle from '../../components/ArchiveToggle';
 import { formatPrice } from '../../utils/format';
 
 const EMPTY_FORM = { name: '', description: '', price: '', stock: '', image_url: '', sizes: '', category_id: '' };
@@ -29,13 +30,15 @@ export default function ManageProducts() {
   const [formServerError, setFormServerError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const [toDelete, setToDelete] = useState(null);
-  const [deleting, setDeleting] = useState(false);
+  const [view, setView] = useState('active'); // 'active' | 'archived'
+  const [toArchive, setToArchive] = useState(null);
+  const [archiving, setArchiving] = useState(false);
+  const [restoringId, setRestoringId] = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
     productsApi
-      .list({ page, limit: 10, search, sort: 'newest' })
+      .list({ page, limit: 10, search, sort: 'newest', archived: view })
       .then((data) => {
         setProducts(data.products);
         setPagination(data.pagination);
@@ -43,7 +46,7 @@ export default function ManageProducts() {
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [page, search]);
+  }, [page, search, view]);
 
   useEffect(load, [load]);
   useEffect(() => {
@@ -123,20 +126,39 @@ export default function ManageProducts() {
     }
   };
 
-  const handleDelete = async () => {
-    setDeleting(true);
+  const handleArchive = async () => {
+    setArchiving(true);
     try {
-      await productsApi.remove(toDelete.id);
-      toast.success(`"${toDelete.name}" was deleted.`);
-      setToDelete(null);
-      // Go back a page if we just deleted the last item on this page.
+      await productsApi.archive(toArchive.id);
+      toast.success(`"${toArchive.name}" was archived.`);
+      setToArchive(null);
+      // Go back a page if we just archived the last item on this page.
       if (products.length === 1 && page > 1) setPage(page - 1);
       else load();
     } catch (err) {
       toast.error(err.message);
     } finally {
-      setDeleting(false);
+      setArchiving(false);
     }
+  };
+
+  const handleRestore = async (product) => {
+    setRestoringId(product.id);
+    try {
+      const { message } = await productsApi.restore(product.id);
+      toast.success(message || `"${product.name}" restored.`);
+      if (products.length === 1 && page > 1) setPage(page - 1);
+      else load();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const changeView = (next) => {
+    setView(next);
+    setPage(1);
   };
 
   const field = (name, label, type = 'text', col = 'col-md-6', extra = {}) => (
@@ -159,9 +181,14 @@ export default function ManageProducts() {
     <>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h1 className="h3 section-title mb-0">Products</h1>
-        <button type="button" className="btn btn-primary" onClick={openNew}>
-          <i className="bi bi-plus-lg me-1" />Add product
-        </button>
+        <div className="d-flex flex-wrap gap-2">
+          <ArchiveToggle value={view} onChange={changeView} />
+          {view === 'active' && (
+            <button type="button" className="btn btn-primary" onClick={openNew}>
+              <i className="bi bi-plus-lg me-1" />Add product
+            </button>
+          )}
+        </div>
       </div>
 
       <form
@@ -178,7 +205,11 @@ export default function ManageProducts() {
       {loading ? (
         <Loader label="Loading products..." />
       ) : products.length === 0 ? (
-        <EmptyState icon="bi-box-seam" title="No products found" message={search ? 'Try another search.' : 'Add your first product.'} />
+        <EmptyState
+          icon={view === 'archived' ? 'bi-archive' : 'bi-box-seam'}
+          title={view === 'archived' ? 'No archived products' : 'No products found'}
+          message={search ? 'Try another search.' : view === 'archived' ? '' : 'Add your first product.'}
+        />
       ) : (
         <>
           <div className="card">
@@ -206,9 +237,21 @@ export default function ManageProducts() {
                         <button type="button" className="btn btn-sm btn-outline-dark me-1" onClick={() => openEdit(p)} aria-label={`Edit ${p.name}`}>
                           <i className="bi bi-pencil" />
                         </button>
-                        <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setToDelete(p)} aria-label={`Delete ${p.name}`}>
-                          <i className="bi bi-trash" />
-                        </button>
+                        {view === 'active' ? (
+                          <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setToArchive(p)} aria-label={`Archive ${p.name}`} title="Archive">
+                            <i className="bi bi-archive" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-success"
+                            onClick={() => handleRestore(p)}
+                            disabled={restoringId === p.id}
+                            aria-label={`Restore ${p.name}`}
+                          >
+                            <i className="bi bi-arrow-counterclockwise me-1" />Restore
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -216,7 +259,7 @@ export default function ManageProducts() {
               </table>
             </div>
           </div>
-          <div className="small text-muted mt-2">{pagination.total} products in total</div>
+          <div className="small text-muted mt-2">{pagination.total} {view === 'archived' ? 'archived' : 'active'} products</div>
           <Pagination page={page} totalPages={pagination.totalPages} onChange={setPage} />
         </>
       )}
@@ -269,13 +312,13 @@ export default function ManageProducts() {
       </Modal>
 
       <ConfirmModal
-        show={Boolean(toDelete)}
-        title="Delete product"
-        message={toDelete && `Delete "${toDelete.name}"? Past orders keep their details, but the product will be removed from the store.`}
-        confirmLabel="Delete"
-        busy={deleting}
-        onConfirm={handleDelete}
-        onClose={() => !deleting && setToDelete(null)}
+        show={Boolean(toArchive)}
+        title="Archive product"
+        message={toArchive && `Archive "${toArchive.name}"? It will be hidden from the store. Past orders keep their details, and you can restore it any time from the Archived list.`}
+        confirmLabel="Archive"
+        busy={archiving}
+        onConfirm={handleArchive}
+        onClose={() => !archiving && setToArchive(null)}
       />
     </>
   );

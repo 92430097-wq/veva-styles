@@ -37,11 +37,11 @@ export const authenticate = async (req, res, next) => {
 
   try {
     const { rows } = await query(
-      'SELECT id, name, email, phone, role, created_at FROM users WHERE id = $1',
+      'SELECT id, name, email, phone, role, created_at FROM users WHERE id = $1 AND archived_at IS NULL',
       [payload.id]
     );
     if (rows.length === 0) {
-      return next(ApiError.unauthorized('This account no longer exists.'));
+      return next(ApiError.unauthorized('This account is no longer active.'));
     }
     req.user = rows[0];
     return next();
@@ -60,3 +60,17 @@ export const authorize =
     }
     return next();
   };
+
+/**
+ * Like authenticate, but a request without a (valid) token simply continues
+ * as a guest. Used on public routes that show more to admins (archived items).
+ */
+export const optionalAuthenticate = (req, res, next) => {
+  if (!req.headers.authorization) return next();
+  return authenticate(req, res, (err) => {
+    if (err) req.user = undefined; // bad/expired token on a public route = guest
+    next();
+  });
+};
+
+export const isAdmin = (req) => req.user?.role === 'admin';

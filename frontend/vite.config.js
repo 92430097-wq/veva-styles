@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// base: './' makes every asset path relative, so the build works on
-// GitHub Pages under https://<user>.github.io/<repo>/ without extra config.
+// Served from the root of the Render Static Site (and later the shop's own
+// domain), so assets use absolute paths: /assets/...
 export default defineConfig({
   plugins: [react()],
-  base: './',
+  base: '/',
   server: { port: 5173 },
+  build: { sourcemap: false },
 });

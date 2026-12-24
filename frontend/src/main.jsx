@@ -1,24 +1,29 @@
 /**
  * App entry point.
- * HashRouter is used because GitHub Pages cannot rewrite unknown paths to
- * index.html; URLs look like https://user.github.io/repo/#/shop
+ * BrowserRouter gives clean URLs (/shop, /product/12). The Render Static Site
+ * rewrites every unknown path to /index.html (see render.yaml), so refreshing
+ * an inner page works.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { HashRouter } from 'react-router-dom';
+import { BrowserRouter } from 'react-router-dom';
 
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles/theme.css'; // must come after Bootstrap so our overrides win
 
 import App from './App';
+import { wakeServer } from './api/api';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { ToastProvider } from './context/ToastContext';
 
+// Start waking the free API server while the page loads.
+wakeServer();
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <HashRouter>
+    <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
           <CartProvider>
@@ -26,6 +31,6 @@ createRoot(document.getElementById('root')).render(
           </CartProvider>
         </AuthProvider>
       </ToastProvider>
-    </HashRouter>
+    </BrowserRouter>
   </StrictMode>
 );

@@ -46,7 +46,8 @@ export default function Shop() {
   // Keep the search box in sync when the URL changes (e.g. back button)
   useEffect(() => setSearchInput(search), [search]);
 
-  // Load products whenever a filter changes
+  // Load products whenever a filter changes (or "Try again" is pressed)
+  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     setLoading(true);
     setError('');
@@ -58,7 +59,7 @@ export default function Shop() {
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [search, category, sort, page]);
+  }, [search, category, sort, page, reloadKey]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -140,7 +141,14 @@ export default function Shop() {
       )}
 
       {loading && <Loader label="Loading products..." />}
-      {error && <div className="alert alert-danger"><i className="bi bi-exclamation-triangle me-2" />{error}</div>}
+      {error && (
+        <div className="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+          <span><i className="bi bi-exclamation-triangle me-2" />{error}</span>
+          <button type="button" className="btn btn-sm btn-primary ms-auto" onClick={() => setReloadKey((k) => k + 1)}>
+            Try again
+          </button>
+        </div>
+      )}
 
       {!loading && !error && products.length === 0 && (
         <EmptyState icon="bi-search" title="No products found" message="Try a different search or category.">

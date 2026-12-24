@@ -1,18 +1,32 @@
 /**
- * Smoke test for the main API flows. Run it against a running server:
- *   npm run test:smoke                     (defaults to http://localhost:5000)
- *   API_URL=https://my-api.onrender.com npm run test:smoke
+ * Smoke test for the main API flows.
  *
- * It creates a test customer, products, categories and orders, so run it
- * against a local/development database, not your real store.
+ * Do not run this file directly: use `npm test`, which creates a throwaway
+ * test database, starts a server that cannot send e-mail or SMS, runs this
+ * file, then deletes the test database (see scripts/runApiTests.js).
+ * All test accounts use @example.com addresses, which are never e-mailed.
  */
 import 'dotenv/config';
 
-const API = (process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`) + '/api';
+const ROOT = (process.env.SMOKE_API_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/+$/, '');
+const API = `${ROOT}/api`;
 const ADMIN = {
-  email: process.env.ADMIN_EMAIL || 'admin@vevastyles.com',
-  password: process.env.ADMIN_PASSWORD || 'Admin@123',
+  email: process.env.ADMIN_EMAIL || '',
+  password: process.env.ADMIN_PASSWORD || '',
 };
+
+if (process.env.VEVA_TEST_RUN !== '1') {
+  console.error('Run the tests with "npm test" (throwaway database, no e-mails sent).');
+  process.exit(1);
+}
+if (!['localhost', '127.0.0.1'].includes(new URL(ROOT).hostname)) {
+  console.error(`Refusing to run: ${ROOT} is not on this computer (the test creates fake orders).`);
+  process.exit(1);
+}
+if (!ADMIN.email || !ADMIN.password) {
+  console.error('Set ADMIN_EMAIL and ADMIN_PASSWORD (the admin of the test database).');
+  process.exit(1);
+}
 
 let passed = 0;
 let failed = 0;
@@ -58,10 +72,12 @@ const run = async () => {
   const unique = Date.now();
 
   console.log('Health');
-  expect('GET /health', await call('GET', '/health'), 200);
+  const rootHealth = await fetch(`${ROOT}/health`);
+  check('GET /health (no database) -> 200', rootHealth.status === 200, `got ${rootHealth.status}`);
+  expect('GET /api/health', await call('GET', '/health'), 200);
 
   console.log('\nAuth');
-  const customerEmail = `customer${unique}@test.com`;
+  const customerEmail = `customer${unique}@example.com`;
   const signup = expect('Signup customer', await call('POST', '/auth/signup', {
     body: { name: 'Test Customer', email: customerEmail, password: 'secret123', phone: '+96170000000' },
   }), 201);
@@ -76,7 +92,7 @@ const run = async () => {
     body: { name: 'Bad', email: 'not-an-email', password: 'secret123' },
   }), 400);
   expect('Short password -> 400', await call('POST', '/auth/signup', {
-    body: { name: 'Bad', email: `short${unique}@test.com`, password: '123' },
+    body: { name: 'Bad', email: `short${unique}@example.com`, password: '123' },
   }), 400);
   expect('Wrong password -> 401', await call('POST', '/auth/login', {
     body: { email: customerEmail, password: 'wrong-password' },
@@ -169,7 +185,7 @@ const run = async () => {
 
   // A second customer must not see the first customer's order
   const other = (await call('POST', '/auth/signup', {
-    body: { name: 'Other Customer', email: `other${unique}@test.com`, password: 'secret123' },
+    body: { name: 'Other Customer', email: `other${unique}@example.com`, password: 'secret123' },
   })).body;
   expect("Other customer cannot view someone else's order -> 404", await call('GET', `/orders/${order.id}`, { token: other.token }), 404);
   expect("Other customer cannot cancel someone else's order -> 404", await call('PATCH', `/orders/${order.id}/cancel`, { token: other.token }), 404);
@@ -178,6 +194,31 @@ const run = async () => {
   const afterCancel = (await call('GET', `/products/${product.id}`)).body.product;
   check('Stock restored 3 -> 5', afterCancel.stock === 5, `got ${afterCancel.stock}`);
   expect('Cancel again -> 400', await call('PATCH', `/orders/${order.id}/cancel`, { token: customerToken }), 400);
+
+  console.log('\nNo duplicate orders (same checkout id)');
+  const requestId = crypto.randomUUID();
+  const orderBody = {
+    items: [{ product_id: product.id, quantity: 1, size: 'S' }],
+    shipping_address: '123 Main St, Beirut',
+    phone: '+96170000000',
+    client_request_id: requestId,
+  };
+  const first = expect('First submit creates the order', await call('POST', '/orders', { token: customerToken, body: orderBody }), 201).order;
+  const again = expect('Same checkout id again -> 200, no new order', await call('POST', '/orders', { token: customerToken, body: orderBody }), 200).order;
+  check('Both answers are the same order', first?.id === again?.id, `${first?.id} vs ${again?.id}`);
+  // Double click: two identical requests at the same moment
+  const doubleId = crypto.randomUUID();
+  const [r1, r2] = await Promise.all([
+    call('POST', '/orders', { token: customerToken, body: { ...orderBody, client_request_id: doubleId } }),
+    call('POST', '/orders', { token: customerToken, body: { ...orderBody, client_request_id: doubleId } }),
+  ]);
+  check('Simultaneous double click -> one order', r1.body.order?.id === r2.body.order?.id && [r1.status, r2.status].sort().join() === '200,201', `${r1.status}/${r2.status} ids ${r1.body.order?.id}/${r2.body.order?.id}`);
+  const afterDup = (await call('GET', `/products/${product.id}`)).body.product;
+  check('Stock decreased only twice (5 -> 3)', afterDup.stock === 3, `got ${afterDup.stock}`);
+  for (const o of [first, r1.body.order]) {
+    await call('PATCH', `/orders/${o.id}/cancel`, { token: customerToken });
+  }
+  expect('Invalid checkout id -> 400', await call('POST', '/orders', { token: customerToken, body: { ...orderBody, client_request_id: 'abc' } }), 400);
 
   console.log('\nOrders (admin)');
   const order2 = (await call('POST', '/orders', {
@@ -193,6 +234,13 @@ const run = async () => {
     token: adminToken, body: { status: 'lost' },
   }), 400);
   expect('Customer cannot cancel shipped order -> 400', await call('PATCH', `/orders/${order2.id}/cancel`, { token: customerToken }), 400);
+  expect('Admin archives an order', await call('PATCH', `/orders/${order2.id}/archive`, { token: adminToken }), 200);
+  const activeOrders = (await call('GET', '/orders', { token: adminToken })).body.orders;
+  const archivedOrders = (await call('GET', '/orders?archived=archived', { token: adminToken })).body.orders;
+  check('Archived order hidden from the normal list', !activeOrders.some((o) => o.id === order2.id));
+  check('Archived order shown in the Archived list', archivedOrders.some((o) => o.id === order2.id));
+  expect('Admin restores the order', await call('PATCH', `/orders/${order2.id}/restore`, { token: adminToken }), 200);
+  expect('Customer cannot archive orders -> 403', await call('PATCH', `/orders/${order2.id}/archive`, { token: customerToken }), 403);
 
   console.log('\nUsers');
   expect('Customer updates own profile', await call('PUT', '/users/me', {
@@ -206,22 +254,59 @@ const run = async () => {
   expect('Admin cannot demote self -> 400', await call('PATCH', `/users/${adminId}/role`, {
     token: adminToken, body: { role: 'customer' },
   }), 400);
-  expect('Admin cannot delete self -> 400', await call('DELETE', `/users/${adminId}`, { token: adminToken }), 400);
+  expect('Admin cannot archive self -> 400', await call('PATCH', `/users/${adminId}/archive`, { token: adminToken }), 400);
   expect('Admin promotes other user', await call('PATCH', `/users/${other.user.id}/role`, {
     token: adminToken, body: { role: 'admin' },
   }), 200);
-  expect('Admin deletes other user', await call('DELETE', `/users/${other.user.id}`, { token: adminToken }), 200);
-  expect('Deleted user token -> 401', await call('GET', '/auth/me', { token: other.token }), 401);
+  expect('Admin archives other user', await call('PATCH', `/users/${other.user.id}/archive`, { token: adminToken }), 200);
+  expect('Archived user token -> 401', await call('GET', '/auth/me', { token: other.token }), 401);
+  expect('Archived user cannot log in -> 403', await call('POST', '/auth/login', {
+    body: { email: `other${unique}@example.com`, password: 'secret123' },
+  }), 403);
+  const archivedUsers = (await call('GET', '/users?archived=archived', { token: adminToken })).body.users;
+  check('Archived user listed under Archived', archivedUsers.some((u) => u.id === other.user.id));
+  expect('Admin restores the user', await call('PATCH', `/users/${other.user.id}/restore`, { token: adminToken }), 200);
+  expect('Restored user can log in', await call('POST', '/auth/login', {
+    body: { email: `other${unique}@example.com`, password: 'secret123' },
+  }), 200);
+  expect('DELETE /users/:id archives (customer with orders)', await call('DELETE', `/users/${signup.user.id}`, { token: adminToken }), 200);
+  const keptOrders = (await call('GET', '/orders?archived=all', { token: adminToken })).body.orders;
+  check("Archived customer's orders are kept", keptOrders.some((o) => o.user_id === signup.user.id));
+  await call('PATCH', `/users/${signup.user.id}/restore`, { token: adminToken });
 
   console.log('\nAdmin stats');
   const stats = expect('GET /admin/stats', await call('GET', '/admin/stats', { token: adminToken }), 200);
   check('Stats contain totals', typeof stats.totalUsers === 'number' && typeof stats.revenue === 'number');
 
-  console.log('\nCleanup');
-  expect('Delete product (admin)', await call('DELETE', `/products/${product.id}`, { token: adminToken }), 200);
-  expect('Delete category (admin)', await call('DELETE', `/categories/${cat.id}`, { token: adminToken }), 200);
-  const historyAfterDelete = (await call('GET', '/orders/my', { token: customerToken })).body.orders;
-  check('Order history keeps product name after deletion', historyAfterDelete?.[0]?.items?.[0]?.name?.startsWith('Test Shirt'));
+  console.log('\nArchive and restore (products, categories)');
+  expect('Archive category with products -> 409', await call('PATCH', `/categories/${cat.id}/archive`, { token: adminToken }), 409);
+  expect('Archive product', await call('PATCH', `/products/${product.id}/archive`, { token: adminToken }), 200);
+  const publicList = (await call('GET', `/products?search=${encodeURIComponent(`Test Shirt ${unique}`)}`)).body.products;
+  check('Archived product hidden from the store', publicList.length === 0);
+  const guestArchived = (await call('GET', '/products?archived=archived')).body.products;
+  check('Guests cannot list archived products', guestArchived.every((p) => !p.archived_at));
+  const adminArchived = (await call('GET', '/products?archived=archived', { token: adminToken })).body.products;
+  check('Admin sees it in the Archived list', adminArchived.some((p) => p.id === product.id));
+  const archivedProduct = (await call('GET', `/products/${product.id}`)).body.product;
+  check('Old product link still works and says archived', Boolean(archivedProduct?.archived_at));
+  expect('Ordering an archived product -> 400', await call('POST', '/orders', {
+    token: customerToken,
+    body: { items: [{ product_id: product.id, quantity: 1, size: 'M' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+  }), 400);
+  expect('Restore product', await call('PATCH', `/products/${product.id}/restore`, { token: adminToken }), 200);
+  const restoredList = (await call('GET', `/products?search=${encodeURIComponent(`Test Shirt ${unique}`)}`)).body.products;
+  check('Restored product is back in the store', restoredList.length === 1);
+  expect('DELETE /products/:id archives', await call('DELETE', `/products/${product.id}`, { token: adminToken }), 200);
+  expect('Archive the now-empty category', await call('DELETE', `/categories/${cat.id}`, { token: adminToken }), 200);
+  const publicCats = (await call('GET', '/categories')).body.categories;
+  check('Archived category hidden from the store', !publicCats.some((c) => c.id === cat.id));
+  expect('Product cannot move into an archived category -> 400', await call('PUT', `/products/${product.id}`, {
+    token: adminToken,
+    body: { name: `Test Shirt ${unique}`, price: 30, stock: 5, sizes: 'S,M,L', category_id: cat.id },
+  }), 400);
+  expect('Restore category', await call('PATCH', `/categories/${cat.id}/restore`, { token: adminToken }), 200);
+  const historyAfterArchive = (await call('GET', '/orders/my', { token: customerToken })).body.orders;
+  check('Order history keeps product name after archiving', historyAfterArchive?.[0]?.items?.[0]?.name?.startsWith('Test Shirt'));
   expect('Unknown route -> 404', await call('GET', '/nope'), 404);
 
   console.log(`\n${passed} passed, ${failed} failed`);

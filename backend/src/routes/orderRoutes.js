@@ -6,6 +6,8 @@ import {
   cancelMyOrder,
   listAllOrders,
   updateOrderStatus,
+  archiveOrder,
+  restoreOrder,
 } from '../controllers/orderController.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
@@ -29,6 +31,8 @@ router.patch('/:id/cancel', idParam(), validate, cancelMyOrder);
 // Admin only
 router.get('/', authorize('admin'), listOrdersRules, validate, listAllOrders);
 router.patch('/:id/status', authorize('admin'), updateStatusRules, validate, updateOrderStatus);
+router.patch('/:id/archive', authorize('admin'), idParam(), validate, archiveOrder);
+router.patch('/:id/restore', authorize('admin'), idParam(), validate, restoreOrder);
 
 // Owner or admin (checked inside the controller)
 router.get('/:id', idParam(), validate, getOrder);

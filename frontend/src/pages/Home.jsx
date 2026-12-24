@@ -12,8 +12,11 @@ export default function Home() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    setLoading(true);
+    setError('');
     Promise.all([categoriesApi.list(), productsApi.list({ sort: 'newest', limit: 8 })])
       .then(([catData, productData]) => {
         setCategories(catData.categories);
@@ -21,7 +24,7 @@ export default function Home() {
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [reloadKey]);
 
   return (
     <div className="page-fade">
@@ -65,9 +68,11 @@ export default function Home() {
       <div className="container py-5">
         {loading && <Loader label="Loading the store..." />}
         {error && (
-          <div className="alert alert-danger">
-            <i className="bi bi-exclamation-triangle me-2" />
-            {error}
+          <div className="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+            <span><i className="bi bi-exclamation-triangle me-2" />{error}</span>
+            <button type="button" className="btn btn-sm btn-primary ms-auto" onClick={() => setReloadKey((k) => k + 1)}>
+              Try again
+            </button>
           </div>
         )}
 

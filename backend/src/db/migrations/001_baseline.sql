@@ -1,9 +1,9 @@
 -- =============================================================
---  Veva Styles - PostgreSQL schema
---  Safe to run many times: every statement uses IF NOT EXISTS.
---  Executed automatically by src/db/init.js when the server starts.
+--  Migration 001: baseline (the original Veva Styles schema)
+--  Every statement uses IF NOT EXISTS, so it is a no-op on a database
+--  that already has these tables. Never edit an applied migration:
+--  add a new numbered file instead.
 -- =============================================================
-
 -- ---------- Users (customers and admins) ----------
 CREATE TABLE IF NOT EXISTS users (
   id            SERIAL PRIMARY KEY,

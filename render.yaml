@@ -1,58 +1,85 @@
-# Render Blueprint: creates the PostgreSQL database and the backend web service.
+# Render Blueprint: the Veva Styles API (web service) and store website (static site).
 # Usage: Render dashboard -> New -> Blueprint -> select this repository.
-databases:
-  - name: veva-styles-db
-    plan: free
-    databaseName: veva_styles_dev
-    user: veva_styles_dev_user
+#
+# The database is NOT on Render: it is Neon PostgreSQL (Frankfurt). Paste the
+# Neon connection string into DATABASE_URL when Render asks for it.
+# Values marked `sync: false` are entered by you in the Render dashboard and
+# are never stored in this file or in git.
 
 services:
+  # ---------- API (Node / Express) ----------
   - type: web
     name: veva-styles-api
     runtime: node
     plan: free
+    region: frankfurt
     rootDir: backend
-    buildCommand: npm install
+    buildCommand: npm ci --omit=dev
     startCommand: npm start
-    healthCheckPath: /api/health
+    # Does not touch the database, so uptime pings never wake Neon.
+    healthCheckPath: /health
+    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "22"
+      # Neon connection string (Frankfurt). SSL is enabled automatically.
       - key: DATABASE_URL
-        fromDatabase:
-          name: veva-styles-db
-          property: connectionString
-      - key: DB_SSL
-        value: "true"
+        sync: false
+      - key: DB_POOL_MAX
+        value: "5"
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN
         value: 7d
-      # Your GitHub Pages URL (origin only, no path), comma separated if several
-      - key: CLIENT_URL
+      # The store website, e.g. https://veva-styles.onrender.com (later your domain)
+      - key: FRONTEND_URL
+        sync: false
+      # This API's address, e.g. https://veva-styles-api.onrender.com
+      - key: API_URL
         sync: false
       - key: ADMIN_NAME
         value: Store Admin
+      # Your own admin e-mail and a strong password (12+ characters)
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # Optional notifications: leave empty to disable
-      - key: SMTP_HOST
+      # Real e-mail sending is configured in Phase 7 (HTTPS e-mail API;
+      # Render's free plan blocks SMTP).
+
+  # ---------- Store website (React static site) ----------
+  - type: web
+    name: veva-styles
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    pullRequestPreviewsEnabled: false
+    envVars:
+      # The API address, e.g. https://veva-styles-api.onrender.com
+      - key: VITE_API_URL
         sync: false
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_SECURE
-        value: "false"
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASS
-        sync: false
-      - key: SMTP_FROM
-        sync: false
-      - key: TWILIO_ACCOUNT_SID
-        sync: false
-      - key: TWILIO_AUTH_TOKEN
-        sync: false
-      - key: TWILIO_FROM_NUMBER
-        sync: false
+    routes:
+      # Clean URLs: /shop, /product/12 ... are served by index.html (React Router)
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      # Built files have a content hash in their name: cache them for a year.
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY

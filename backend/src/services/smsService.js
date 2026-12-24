@@ -4,6 +4,7 @@
  * Optional: if the TWILIO_* variables are empty, SMS are skipped with a log line.
  */
 import config from '../config/env.js';
+import { smsDecision } from './deliveryGuard.js';
 
 const { accountSid, authToken, fromNumber } = config.twilio;
 const isEnabled = Boolean(accountSid && authToken && fromNumber);
@@ -14,6 +15,11 @@ if (!isEnabled) {
 
 /** Send one SMS. Never throws; returns true on success. */
 export const sendSms = async (to, body) => {
+  const decision = smsDecision();
+  if (!decision.send) {
+    console.log(`[sms] Not sent (${decision.reason}): to ${to}: ${body}`);
+    return false;
+  }
   if (!isEnabled) {
     console.log(`[sms] Skipped SMS to ${to} (Twilio not configured)`);
     return false;

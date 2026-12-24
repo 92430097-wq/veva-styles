@@ -1,10 +1,11 @@
-/** Admin: list, add, edit and delete categories. */
+/** Admin: list, add, edit, archive and restore categories. Nothing is deleted. */
 import { useCallback, useEffect, useState } from 'react';
 import { categoriesApi } from '../../api/api';
 import { useToast } from '../../context/ToastContext';
 import Loader from '../../components/Loader';
 import EmptyState from '../../components/EmptyState';
 import Modal, { ConfirmModal } from '../../components/Modal';
+import ArchiveToggle from '../../components/ArchiveToggle';
 
 export default function ManageCategories() {
   const toast = useToast();
@@ -17,17 +18,19 @@ export default function ManageCategories() {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const [toDelete, setToDelete] = useState(null);
-  const [deleting, setDeleting] = useState(false);
+  const [view, setView] = useState('active'); // 'active' | 'archived'
+  const [toArchive, setToArchive] = useState(null);
+  const [archiving, setArchiving] = useState(false);
+  const [restoringId, setRestoringId] = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
     categoriesApi
-      .list()
-      .then((d) => setCategories(d.categories))
+      .list({ archived: view })
+      .then((d) => { setCategories(d.categories); setError(''); })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [view]);
 
   useEffect(load, [load]);
 
@@ -60,17 +63,30 @@ export default function ManageCategories() {
     }
   };
 
-  const handleDelete = async () => {
-    setDeleting(true);
+  const handleArchive = async () => {
+    setArchiving(true);
     try {
-      await categoriesApi.remove(toDelete.id);
-      toast.success(`Category "${toDelete.name}" deleted.`);
-      setToDelete(null);
+      await categoriesApi.archive(toArchive.id);
+      toast.success(`Category "${toArchive.name}" archived.`);
+      setToArchive(null);
+      load();
+    } catch (err) {
+      toast.error(err.message); // e.g. "This category still has 3 products..."
+    } finally {
+      setArchiving(false);
+    }
+  };
+
+  const handleRestore = async (category) => {
+    setRestoringId(category.id);
+    try {
+      await categoriesApi.restore(category.id);
+      toast.success(`Category "${category.name}" restored.`);
       load();
     } catch (err) {
       toast.error(err.message);
     } finally {
-      setDeleting(false);
+      setRestoringId(null);
     }
   };
 
@@ -78,16 +94,23 @@ export default function ManageCategories() {
     <>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h1 className="h3 section-title mb-0">Categories</h1>
-        <button type="button" className="btn btn-primary" onClick={() => openForm()}>
-          <i className="bi bi-plus-lg me-1" />Add category
-        </button>
+        <div className="d-flex flex-wrap gap-2">
+          <ArchiveToggle value={view} onChange={setView} />
+          {view === 'active' && (
+            <button type="button" className="btn btn-primary" onClick={() => openForm()}>
+              <i className="bi bi-plus-lg me-1" />Add category
+            </button>
+          )}
+        </div>
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
       {loading ? (
         <Loader label="Loading categories..." />
       ) : categories.length === 0 ? (
-        <EmptyState icon="bi-tags" title="No categories yet" message="Create a category to organise your products." />
+        view === 'archived'
+          ? <EmptyState icon="bi-archive" title="No archived categories" />
+          : <EmptyState icon="bi-tags" title="No categories yet" message="Create a category to organise your products." />
       ) : (
         <div className="card">
           <div className="table-responsive">
@@ -105,9 +128,28 @@ export default function ManageCategories() {
                       <button type="button" className="btn btn-sm btn-outline-dark me-1" onClick={() => openForm(c)} aria-label={`Edit ${c.name}`}>
                         <i className="bi bi-pencil" />
                       </button>
-                      <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setToDelete(c)} aria-label={`Delete ${c.name}`}>
-                        <i className="bi bi-trash" />
-                      </button>
+                      {view === 'active' ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          onClick={() => setToArchive(c)}
+                          disabled={c.product_count > 0}
+                          aria-label={`Archive ${c.name}`}
+                          title={c.product_count > 0 ? 'Move its products to another category first' : 'Archive'}
+                        >
+                          <i className="bi bi-archive" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-success"
+                          onClick={() => handleRestore(c)}
+                          disabled={restoringId === c.id}
+                          aria-label={`Restore ${c.name}`}
+                        >
+                          <i className="bi bi-arrow-counterclockwise me-1" />Restore
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -144,13 +186,13 @@ export default function ManageCategories() {
       </Modal>
 
       <ConfirmModal
-        show={Boolean(toDelete)}
-        title="Delete category"
-        message={toDelete && `Delete "${toDelete.name}"? Its ${toDelete.product_count} product(s) will stay in the store without a category.`}
-        confirmLabel="Delete"
-        busy={deleting}
-        onConfirm={handleDelete}
-        onClose={() => !deleting && setToDelete(null)}
+        show={Boolean(toArchive)}
+        title="Archive category"
+        message={toArchive && `Archive "${toArchive.name}"? It will be hidden from the store. You can restore it any time from the Archived list.`}
+        confirmLabel="Archive"
+        busy={archiving}
+        onConfirm={handleArchive}
+        onClose={() => !archiving && setToArchive(null)}
       />
     </>
   );

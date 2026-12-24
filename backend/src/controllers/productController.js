@@ -4,6 +4,7 @@
 import { matchedData } from 'express-validator';
 import { query } from '../db/pool.js';
 import ApiError from '../utils/ApiError.js';
+import { isAdmin } from '../middleware/auth.js';
 
 // Whitelist of ORDER BY clauses. The user only picks a key; the SQL text
 // always comes from this object, so sorting cannot be used for SQL injection.
@@ -26,6 +27,8 @@ export const listProducts = async (req, res) => {
   // already numbers). In Express 5 req.query itself is read-only, so we use this.
   const filters = matchedData(req, { locations: ['query'] });
   const { search, category, inStock } = filters;
+  // Only admins may look at archived products.
+  const archived = isAdmin(req) ? filters.archived || 'active' : 'active';
   const sort = filters.sort || 'newest';
   const page = filters.page || 1;
   const limit = filters.limit || 12;
@@ -33,6 +36,9 @@ export const listProducts = async (req, res) => {
   // Build the WHERE clause step by step with numbered placeholders.
   const conditions = [];
   const params = [];
+
+  if (archived === 'active') conditions.push('p.archived_at IS NULL');
+  if (archived === 'archived') conditions.push('p.archived_at IS NOT NULL');
 
   if (search) {
     params.push(`%${search}%`);
@@ -65,7 +71,9 @@ export const listProducts = async (req, res) => {
   });
 };
 
-/** GET /api/products/:id */
+/** GET /api/products/:id
+ *  Archived products are still returned (with archived_at set) so old links and
+ *  past orders can show "no longer available"; they cannot be ordered. */
 export const getProduct = async (req, res) => {
   const { rows } = await query(`${SELECT_PRODUCT} WHERE p.id = $1`, [req.params.id]);
   if (rows.length === 0) throw ApiError.notFound('Product not found.');
@@ -83,8 +91,17 @@ const productValues = (body) => [
   body.category_id || null,
 ];
 
+/** Refuse to put a product in an archived category. */
+const assertActiveCategory = async (categoryId) => {
+  if (!categoryId) return;
+  const { rows } = await query('SELECT archived_at FROM categories WHERE id = $1', [categoryId]);
+  if (rows.length === 0) throw ApiError.badRequest('This category does not exist.');
+  if (rows[0].archived_at) throw ApiError.badRequest('This category is archived. Restore it first.');
+};
+
 /** POST /api/products (admin) */
 export const createProduct = async (req, res) => {
+  await assertActiveCategory(req.body.category_id);
   const { rows } = await query(
     `INSERT INTO products (name, description, price, stock, image_url, sizes, category_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -97,6 +114,7 @@ export const createProduct = async (req, res) => {
 
 /** PUT /api/products/:id (admin) */
 export const updateProduct = async (req, res) => {
+  await assertActiveCategory(req.body.category_id);
   const { rowCount } = await query(
     `UPDATE products
      SET name = $1, description = $2, price = $3, stock = $4,
@@ -110,10 +128,31 @@ export const updateProduct = async (req, res) => {
   res.json({ product: updated.rows[0] });
 };
 
-/** DELETE /api/products/:id (admin)
- *  Past order_items keep their data; their product_id becomes NULL (ON DELETE SET NULL). */
-export const deleteProduct = async (req, res) => {
-  const { rowCount } = await query('DELETE FROM products WHERE id = $1', [req.params.id]);
-  if (rowCount === 0) throw ApiError.notFound('Product not found.');
-  res.json({ message: 'Product deleted.' });
+/** PATCH /api/products/:id/archive (admin), also DELETE /api/products/:id
+ *  The product disappears from the store but stays in the database, in past
+ *  orders and in the admin "Archived" list, from where it can be restored. */
+export const archiveProduct = async (req, res) => {
+  const { rows } = await query(
+    `UPDATE products SET archived_at = COALESCE(archived_at, NOW()), updated_at = NOW()
+     WHERE id = $1 RETURNING id`,
+    [req.params.id]
+  );
+  if (rows.length === 0) throw ApiError.notFound('Product not found.');
+  res.json({ message: 'Product archived. You can restore it from the Archived list.' });
+};
+
+/** PATCH /api/products/:id/restore (admin) */
+export const restoreProduct = async (req, res) => {
+  const { rows } = await query(
+    `UPDATE products p SET archived_at = NULL, updated_at = NOW()
+     WHERE p.id = $1
+     RETURNING p.id, (SELECT archived_at FROM categories c WHERE c.id = p.category_id) AS category_archived_at`,
+    [req.params.id]
+  );
+  if (rows.length === 0) throw ApiError.notFound('Product not found.');
+  res.json({
+    message: rows[0].category_archived_at
+      ? 'Product restored, but its category is archived: restore the category or move the product.'
+      : 'Product restored.',
+  });
 };

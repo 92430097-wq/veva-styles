@@ -32,10 +32,15 @@ export const createOrderRules = [
     .trim()
     .notEmpty().withMessage('Phone number is required.')
     .matches(/^\+?[0-9\s-]{7,20}$/).withMessage('Please enter a valid phone number.'),
+  // One random id per checkout attempt, so a retry can never create a second order.
+  body('client_request_id')
+    .optional({ values: 'falsy' })
+    .isUUID().withMessage('Invalid checkout id.'),
 ];
 
 export const listOrdersRules = [
   query('status').optional({ values: 'falsy' }).isIn(ORDER_STATUSES).withMessage('Invalid status filter.'),
+  query('archived').optional().isIn(['active', 'archived', 'all']).withMessage('Invalid archived filter.'),
 ];
 
 export const updateStatusRules = [

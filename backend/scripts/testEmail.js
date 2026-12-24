@@ -1,16 +1,22 @@
 /**
- * Checks the SMTP settings in backend/.env and sends one test e-mail.
- *   npm run test:email
+ * Checks the SMTP settings in backend/.env and, only when asked, sends ONE
+ * test e-mail to the store owner's address.
+ *   npm run test:email              check settings + login, send nothing
+ *   npm run test:email -- --send    also send one e-mail to the first address
+ *                                   in DEV_EMAIL_ALLOWLIST (elyasemaan285@gmail.com)
  *
  * Steps: 1) show the settings (never the password itself)
  *        2) transporter.verify()  -> connects and logs in to the SMTP server
- *        3) send a test e-mail to SMTP_USER
+ *        3) with --send only: send a test e-mail to the owner's address
  * On failure it prints the exact error plus a hint on how to fix it.
  */
 import config from '../src/config/env.js';
 import nodemailer from 'nodemailer';
+import { isTestAddress } from '../src/services/deliveryGuard.js';
 
 const { host, port, secure, user, pass, from } = config.smtp;
+const shouldSend = process.argv.includes('--send');
+const recipient = config.notify.devAllowlist[0];
 
 console.log('SMTP settings loaded from .env:');
 console.log(`  SMTP_HOST   = ${host || '(empty)'}`);
@@ -58,10 +64,18 @@ try {
   await transporter.verify();
   console.log('   OK: connected and logged in.\n');
 
-  console.log(`2) Sending a test e-mail to ${user}...`);
+  if (!shouldSend) {
+    console.log('2) No e-mail sent. Run "npm run test:email -- --send" to send one test e-mail.');
+    process.exit(0);
+  }
+  if (!recipient || isTestAddress(recipient)) {
+    console.error('DEV_EMAIL_ALLOWLIST has no real address to send the test to.');
+    process.exit(1);
+  }
+  console.log(`2) Sending ONE test e-mail to ${recipient}...`);
   const info = await transporter.sendMail({
     from,
-    to: user,
+    to: recipient,
     subject: 'Veva Styles SMTP test',
     text: 'If you can read this, e-mail notifications are working.',
   });
