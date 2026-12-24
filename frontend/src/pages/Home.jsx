@@ -112,7 +112,7 @@ export default function Home() {
 
             {/* ---------- Promo banner ---------- */}
             <section className="promo-banner p-4 p-md-5 text-center">
-              <h2 className="mb-2">Join the The_Gent club</h2>
+              <h2 className="mb-2">Join the Veva Styles club</h2>
               <p className="mb-4">Create an account to track your orders and check out faster.</p>
               <Link to="/signup" className="btn btn-accent px-4">Create an account</Link>
             </section>

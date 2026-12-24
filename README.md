@@ -1,6 +1,6 @@
-# The_Gent
+# Veva Styles
 
-**The_Gent** is a full-stack e-commerce web application for men's fashion: shirts, pants, jackets, shoes and accessories.
+**Veva Styles** is a full-stack e-commerce web application for men's fashion: shirts, pants, jackets, shoes and accessories.
 Customers can browse and search the catalog, manage a cart, place orders and track them. Administrators manage products, categories, orders and users from a dedicated dashboard.
 
 > University project for **CSCI426 Advanced Web Programming, Phase 2**.
@@ -248,7 +248,7 @@ Protected routes need the header `Authorization: Bearer <token>`.
 1. Install PostgreSQL. On Windows, use the installer from postgresql.org and remember the password you choose for the `postgres` user.
 2. Open **SQL Shell (psql)** or pgAdmin and run:
    ```sql
-   CREATE DATABASE the_gent;
+   CREATE DATABASE veva_styles_dev;
    ```
    You do **not** need to create tables: the server does it automatically on first start.
 
@@ -266,7 +266,7 @@ cp .env.example .env        # on Windows: copy .env.example .env
 ```
 Edit `backend/.env`, at minimum:
 ```env
-DATABASE_URL=postgres://postgres:<your-password>@localhost:5432/the_gent
+DATABASE_URL=postgres://postgres:<your-password>@localhost:5432/veva_styles_dev
 DB_SSL=false
 JWT_SECRET=<any long random string>
 CLIENT_URL=http://localhost:5173
@@ -280,9 +280,9 @@ npm start
 You should see:
 ```
 [db] Schema is up to date
-[db] Default admin created: admin@thegent.com
+[db] Default admin created: admin@vevastyles.com
 [db] Seeded 5 categories and 15 products
-[server] The_Gent API running on port 5000
+[server] Veva Styles API running on port 5000
 ```
 Check it at http://localhost:5000/api/health.
 
@@ -309,7 +309,7 @@ Open http://localhost:5173.
 **Option A: Blueprint (recommended).** The repository contains [`render.yaml`](render.yaml).
 1. Push the repository to GitHub.
 2. In the [Render dashboard](https://dashboard.render.com/) choose **New → Blueprint** and select the repository.
-3. Render creates the **the-gent-db** PostgreSQL database and the **the-gent-api** web service. `DATABASE_URL`, `DB_SSL` and `JWT_SECRET` are set automatically.
+3. Render creates the **veva-styles-db** PostgreSQL database and the **veva-styles-api** web service. `DATABASE_URL`, `DB_SSL` and `JWT_SECRET` are set automatically.
 4. When asked, fill in the remaining variables:
    - `CLIENT_URL` = `https://<your-username>.github.io` (the origin only, no path)
    - `ADMIN_EMAIL`, `ADMIN_PASSWORD`
@@ -361,7 +361,7 @@ Created automatically on the first server start from the `ADMIN_*` environment v
 
 | Email | Password |
 |-------|----------|
-| `admin@thegent.com` | `Admin@123` |
+| `admin@vevastyles.com` | `Admin@123` |
 
 > Change `ADMIN_PASSWORD` in production. The admin is created only if no user with `ADMIN_EMAIL` exists yet.
 

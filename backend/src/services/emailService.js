@@ -50,7 +50,7 @@ const layout = (title, content) => `
   <div style="font-family:Arial,sans-serif;background:#F5F0E6;padding:24px">
     <div style="max-width:560px;margin:auto;background:#ffffff;border-radius:8px;overflow:hidden">
       <div style="background:#2B1D14;color:#C8A97E;padding:20px;text-align:center">
-        <h1 style="margin:0;font-family:Georgia,serif">The_Gent</h1>
+        <h1 style="margin:0;font-family:Georgia,serif">Veva Styles</h1>
       </div>
       <div style="padding:24px;color:#2B1D14">
         <h2 style="margin-top:0">${title}</h2>
@@ -94,7 +94,7 @@ const esc = (text = '') =>
 export const sendWelcomeEmail = (user) =>
   sendEmail({
     to: user.email,
-    subject: 'Welcome to The_Gent',
+    subject: 'Welcome to Veva Styles',
     html: layout(
       `Welcome, ${esc(user.name)}!`,
       `<p>Your account has been created. Discover our latest shirts, jackets, shoes and accessories.</p>

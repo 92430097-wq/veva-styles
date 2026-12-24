@@ -49,7 +49,7 @@ export const sendSms = async (to, body) => {
 };
 
 export const sendOrderConfirmationSms = (phone, order) =>
-  sendSms(phone, `The_Gent: your order #${order.id} (total $${Number(order.total).toFixed(2)}) was received. Thank you!`);
+  sendSms(phone, `Veva Styles: your order #${order.id} (total $${Number(order.total).toFixed(2)}) was received. Thank you!`);
 
 export const sendOrderStatusSms = (phone, order) =>
-  sendSms(phone, `The_Gent: your order #${order.id} is now ${order.status}.`);
+  sendSms(phone, `Veva Styles: your order #${order.id} is now ${order.status}.`);

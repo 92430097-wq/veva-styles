@@ -51,7 +51,7 @@ app.get('/api/health', async (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  res.json({ name: 'The_Gent API', health: '/api/health' });
+  res.json({ name: 'Veva Styles API', health: '/api/health' });
 });
 
 // ---------- API routes ----------

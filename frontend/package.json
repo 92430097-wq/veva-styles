@@ -1,8 +1,8 @@
 {
-  "name": "the-gent-frontend",
+  "name": "veva-styles-frontend",
   "private": true,
   "version": "1.0.0",
-  "description": "React frontend for the The_Gent men's fashion store",
+  "description": "React frontend for the Veva Styles men's fashion store",
   "type": "module",
   "homepage": ".",
   "scripts": {

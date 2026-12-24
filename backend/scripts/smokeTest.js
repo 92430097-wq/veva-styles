@@ -10,7 +10,7 @@ import 'dotenv/config';
 
 const API = (process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`) + '/api';
 const ADMIN = {
-  email: process.env.ADMIN_EMAIL || 'admin@thegent.com',
+  email: process.env.ADMIN_EMAIL || 'admin@vevastyles.com',
   password: process.env.ADMIN_PASSWORD || 'Admin@123',
 };
 

@@ -6,7 +6,7 @@ export default function Footer() {
       <div className="container">
         <div className="row g-4">
           <div className="col-md-5">
-            <h4 className="brand font-heading"><i className="bi bi-gem me-2" />The_Gent</h4>
+            <h4 className="brand font-heading"><i className="bi bi-gem me-2" />Veva Styles</h4>
             <p className="small mb-3">
               Timeless men's fashion with character. Quality shirts, tailored pants, jackets,
               shoes and accessories, selected for the modern gentleman.
@@ -29,14 +29,14 @@ export default function Footer() {
             <h5>Contact</h5>
             <ul className="list-unstyled small">
               <li className="mb-1"><i className="bi bi-geo-alt me-2" />Beirut, Lebanon</li>
-              <li className="mb-1"><i className="bi bi-envelope me-2" />contact@thegent.com</li>
+              <li className="mb-1"><i className="bi bi-envelope me-2" />contact@vevastyles.com</li>
               <li className="mb-1"><i className="bi bi-telephone me-2" />+961 70 000 000</li>
             </ul>
           </div>
         </div>
         <hr />
         <p className="small text-center mb-0">
-          &copy; {new Date().getFullYear()} The_Gent. All rights reserved.
+          &copy; {new Date().getFullYear()} Veva Styles. All rights reserved.
         </p>
       </div>
     </footer>

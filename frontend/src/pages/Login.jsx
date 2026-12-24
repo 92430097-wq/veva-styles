@@ -55,7 +55,7 @@ export default function Login() {
       <div className="card auth-card">
         <div className="card-header">
           <h1>Welcome back</h1>
-          <small className="text-light opacity-75">Log in to your The_Gent account</small>
+          <small className="text-light opacity-75">Log in to your Veva Styles account</small>
         </div>
         <div className="card-body p-4">
           {serverError && (
@@ -103,7 +103,7 @@ export default function Login() {
             </button>
           </form>
           <p className="text-center small mt-4 mb-0">
-            New to The_Gent? <Link to="/signup" state={location.state}>Create an account</Link>
+            New to Veva Styles? <Link to="/signup" state={location.state}>Create an account</Link>
           </p>
         </div>
       </div>

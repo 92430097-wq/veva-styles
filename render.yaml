@@ -1,14 +1,14 @@
 # Render Blueprint: creates the PostgreSQL database and the backend web service.
 # Usage: Render dashboard -> New -> Blueprint -> select this repository.
 databases:
-  - name: the-gent-db
+  - name: veva-styles-db
     plan: free
-    databaseName: the_gent
-    user: the_gent_user
+    databaseName: veva_styles_dev
+    user: veva_styles_dev_user
 
 services:
   - type: web
-    name: the-gent-api
+    name: veva-styles-api
     runtime: node
     plan: free
     rootDir: backend
@@ -20,7 +20,7 @@ services:
         value: production
       - key: DATABASE_URL
         fromDatabase:
-          name: the-gent-db
+          name: veva-styles-db
           property: connectionString
       - key: DB_SSL
         value: "true"

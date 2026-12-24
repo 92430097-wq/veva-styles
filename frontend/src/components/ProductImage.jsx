@@ -12,7 +12,7 @@ export default function ProductImage({ src, alt, small = false, className = '' }
     return (
       <div className={`img-placeholder ${small ? 'small' : ''} ${className}`} role="img" aria-label={alt}>
         <i className="bi bi-image" />
-        {!small && <span>The_Gent</span>}
+        {!small && <span>Veva Styles</span>}
       </div>
     );
   }

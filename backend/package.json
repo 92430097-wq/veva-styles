@@ -1,7 +1,7 @@
 {
-  "name": "the-gent-backend",
+  "name": "veva-styles-backend",
   "version": "1.0.0",
-  "description": "REST API for the The_Gent men's fashion e-commerce store (Express + PostgreSQL)",
+  "description": "REST API for the Veva Styles men's fashion e-commerce store (Express + PostgreSQL)",
   "main": "src/server.js",
   "type": "module",
   "scripts": {

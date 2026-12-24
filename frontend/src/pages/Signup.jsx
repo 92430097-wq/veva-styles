@@ -50,7 +50,7 @@ export default function Signup() {
         phone: form.phone.trim() || undefined,
         password: form.password,
       });
-      toast.success(`Welcome to The_Gent, ${user.name.split(' ')[0]}!`);
+      toast.success(`Welcome to Veva Styles, ${user.name.split(' ')[0]}!`);
       navigate(redirectTo, { replace: true });
     } catch (err) {
       // Show field errors from express-validator next to the right input.
@@ -89,7 +89,7 @@ export default function Signup() {
       <div className="card auth-card">
         <div className="card-header">
           <h1>Create account</h1>
-          <small className="text-light opacity-75">Join The_Gent in a few seconds</small>
+          <small className="text-light opacity-75">Join Veva Styles in a few seconds</small>
         </div>
         <div className="card-body p-4">
           {serverError && (

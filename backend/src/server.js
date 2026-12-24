@@ -25,7 +25,7 @@ const start = async () => {
       );
       process.exit(1);
     }
-    console.log(`[server] The_Gent API running on port ${config.port} (${config.nodeEnv})`);
+    console.log(`[server] Veva Styles API running on port ${config.port} (${config.nodeEnv})`);
     // Check the SMTP login in the background (never blocks or crashes startup).
     verifyEmailConfig();
   });

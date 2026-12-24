@@ -35,7 +35,7 @@ const config = {
   // Default admin account created on first start
   admin: {
     name: process.env.ADMIN_NAME || 'Store Admin',
-    email: process.env.ADMIN_EMAIL || 'admin@thegent.com',
+    email: process.env.ADMIN_EMAIL || 'admin@vevastyles.com',
     password: process.env.ADMIN_PASSWORD || 'Admin@123',
   },
 
@@ -46,7 +46,7 @@ const config = {
     secure: process.env.SMTP_SECURE === 'true',
     user: process.env.SMTP_USER || '',
     pass: process.env.SMTP_PASS || '',
-    from: process.env.SMTP_FROM || 'The_Gent <no-reply@thegent.com>',
+    from: process.env.SMTP_FROM || 'Veva Styles <no-reply@vevastyles.com>',
   },
 
   // Optional SMS notifications (Twilio REST API). Leave empty to disable.
