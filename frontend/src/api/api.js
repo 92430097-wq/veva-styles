@@ -139,6 +139,8 @@ export const authApi = {
   signup: (payload) => request('/auth/signup', { method: 'POST', body: payload }),
   login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
   me: () => request('/auth/me'),
+  forgotPassword: (email) => request('/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (token, password) => request('/auth/reset-password', { method: 'POST', body: { token, password } }),
 };
 
 // ---------- Products ----------
@@ -185,4 +187,27 @@ export const usersApi = {
 // ---------- Admin ----------
 export const adminApi = {
   stats: () => request('/admin/stats'),
+  emails: (params) => request('/admin/emails', { params }),
+  resendEmail: (id) => request(`/admin/emails/${id}/resend`, { method: 'POST' }),
+};
+
+// ---------- Store details (footer) ----------
+// Plain fetch without retries or the "Opening the store" banner: the footer
+// simply shows the contact details once they are known (cached for next time).
+const STORE_KEY = 'veva_store_info';
+export const storeApi = {
+  cached: () => {
+    try {
+      return JSON.parse(localStorage.getItem(STORE_KEY)) || null;
+    } catch {
+      return null;
+    }
+  },
+  load: async () => {
+    const res = await fetch(`${API_URL}/api/store`);
+    if (!res.ok) throw new Error(`Store info ${res.status}`);
+    const { store } = await res.json();
+    localStorage.setItem(STORE_KEY, JSON.stringify(store));
+    return store;
+  },
 };

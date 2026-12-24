@@ -8,6 +8,7 @@ import ManageProducts from './ManageProducts';
 import ManageCategories from './ManageCategories';
 import ManageOrders from './ManageOrders';
 import ManageUsers from './ManageUsers';
+import ManageEmails from './ManageEmails';
 
 const SECTIONS = [
   { key: 'overview', label: 'Overview', icon: 'bi-speedometer2', component: AdminOverview },
@@ -15,6 +16,7 @@ const SECTIONS = [
   { key: 'categories', label: 'Categories', icon: 'bi-tags', component: ManageCategories },
   { key: 'orders', label: 'Orders', icon: 'bi-receipt', component: ManageOrders },
   { key: 'users', label: 'Users', icon: 'bi-people', component: ManageUsers },
+  { key: 'emails', label: 'Emails', icon: 'bi-envelope', component: ManageEmails },
 ];
 
 export default function AdminDashboard() {

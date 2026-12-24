@@ -232,9 +232,9 @@ export const cancelMyOrder = async (req, res) => {
     return updated.rows[0];
   });
 
-  notifyOrderStatusChanged(req.user, order);
-
   const [withItems] = await attachItems([order]);
+  notifyOrderStatusChanged(req.user, withItems, 'customer');
+
   res.json({ order: withItems, message: 'Order cancelled.' });
 };
 
@@ -291,15 +291,15 @@ export const updateOrderStatus = async (req, res) => {
   });
 
   const { changed, ...cleanOrder } = order;
+  const [withItems] = await attachItems([cleanOrder]);
   if (changed) {
     // Notify the customer who owns the order (not the admin making the change).
-    const { rows } = await query('SELECT id, name, email FROM users WHERE id = $1', [
+    const { rows } = await query('SELECT id, name, email, phone FROM users WHERE id = $1', [
       cleanOrder.user_id,
     ]);
-    if (rows[0]) notifyOrderStatusChanged(rows[0], cleanOrder);
+    if (rows[0]) notifyOrderStatusChanged(rows[0], withItems, 'store');
   }
 
-  const [withItems] = await attachItems([cleanOrder]);
   res.json({ order: withItems });
 };
 

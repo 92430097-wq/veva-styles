@@ -7,6 +7,7 @@
  * All test accounts use @example.com addresses, which are never e-mailed.
  */
 import 'dotenv/config';
+import fs from 'node:fs';
 
 const ROOT = (process.env.SMOKE_API_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/+$/, '');
 const API = `${ROOT}/api`;
@@ -32,12 +33,15 @@ let passed = 0;
 let failed = 0;
 
 /** Small fetch helper that returns { status, body }. */
-const call = async (method, path, { token, body } = {}) => {
+const call = async (method, path, { token, body, ip } = {}) => {
   const res = await fetch(API + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      // Pretend to be another client (rate-limit tests). Only works without a
+      // proxy in front, i.e. on this computer; on Render the real IP is used.
+      ...(ip ? { 'X-Forwarded-For': ip } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -157,22 +161,22 @@ const run = async () => {
   console.log('\nOrders (customer)');
   expect('Order with no size -> 400', await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 1 }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 1 }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   }), 400);
   expect('Order more than stock -> 400', await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 6, size: 'M' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 6, size: 'M' }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   }), 400);
   expect('Quantity 0 -> 400', await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 0, size: 'M' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 0, size: 'M' }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   }), 400);
   const order = expect('Create order', await call('POST', '/orders', {
     token: customerToken,
     body: {
       // unit_price is ignored by the server; it uses the database price (30)
       items: [{ product_id: product.id, quantity: 2, size: 'M', unit_price: 0.01 }],
-      shipping_address: '123 Main St, Beirut',
+      shipping_address: '123 Main Road, Halba, Akkar',
       phone: '+96170000000',
     },
   }), 201).order;
@@ -199,7 +203,7 @@ const run = async () => {
   const requestId = crypto.randomUUID();
   const orderBody = {
     items: [{ product_id: product.id, quantity: 1, size: 'S' }],
-    shipping_address: '123 Main St, Beirut',
+    shipping_address: '123 Main Road, Halba, Akkar',
     phone: '+96170000000',
     client_request_id: requestId,
   };
@@ -223,7 +227,7 @@ const run = async () => {
   console.log('\nOrders (admin)');
   const order2 = (await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 1, size: 'L' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 1, size: 'L' }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   })).body.order;
   expect('Admin lists all orders', await call('GET', '/orders', { token: adminToken }), 200);
   expect('Admin filters orders by status', await call('GET', '/orders?status=pending', { token: adminToken }), 200);
@@ -291,7 +295,7 @@ const run = async () => {
   check('Old product link still works and says archived', Boolean(archivedProduct?.archived_at));
   expect('Ordering an archived product -> 400', await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 1, size: 'M' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 1, size: 'M' }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   }), 400);
   expect('Restore product', await call('PATCH', `/products/${product.id}/restore`, { token: adminToken }), 200);
   const restoredList = (await call('GET', `/products?search=${encodeURIComponent(`Test Shirt ${unique}`)}`)).body.products;
@@ -307,6 +311,92 @@ const run = async () => {
   expect('Restore category', await call('PATCH', `/categories/${cat.id}/restore`, { token: adminToken }), 200);
   const historyAfterArchive = (await call('GET', '/orders/my', { token: customerToken })).body.orders;
   check('Order history keeps product name after archiving', historyAfterArchive?.[0]?.items?.[0]?.name?.startsWith('Test Shirt'));
+
+  console.log('\nStore details');
+  const storeInfo = expect('GET /api/store', await call('GET', '/store'), 200).store;
+  check('Store e-mail comes from STORE_EMAIL', storeInfo?.email === 'store-test@example.com', JSON.stringify(storeInfo));
+  check('No made-up phone number', storeInfo?.phone === '');
+  check('Store address comes from STORE_ADDRESS', storeInfo?.address === 'Andaket, Akkar, Lebanon');
+
+  console.log('\nE-mail log (nothing is really sent in tests)');
+  // E-mails are written in the background: give them a moment.
+  await new Promise((r) => setTimeout(r, 800));
+  expect('Customer GET /admin/emails -> 403', await call('GET', '/admin/emails', { token: customerToken }), 403);
+  const emailList = expect('Admin GET /admin/emails', await call('GET', '/admin/emails?page=1', { token: adminToken }), 200);
+  const allEmails = [];
+  for (let pageNo = 1; pageNo <= emailList.pagination.totalPages; pageNo += 1) {
+    allEmails.push(...(await call('GET', `/admin/emails?page=${pageNo}`, { token: adminToken })).body.emails);
+  }
+  const mine = (kind, orderId) =>
+    allEmails.filter((e) => e.kind === kind && (orderId ? e.order_id === orderId : e.to_email === customerEmail));
+  check('Welcome e-mail logged for the new customer', mine('welcome').length === 1);
+  check('"Order received" logged for the order', mine('order_received', order.id).length === 1);
+  check('"New order" e-mail to STORE_EMAIL logged', allEmails.some((e) => e.kind === 'admin_new_order' && e.order_id === order.id && e.to_email === 'store-test@example.com'));
+  check('"Order cancelled" logged when the customer cancelled', mine('order_cancelled', order.id).length === 1);
+  check('"Status changed" logged when admin set shipped', mine('order_status', order2.id).length >= 1);
+  check('Every test e-mail is "skipped", none "sent"', allEmails.length > 0 && allEmails.every((e) => e.status === 'skipped'), JSON.stringify(allEmails.map((e) => e.status)));
+  check('Log rows do not expose saved content', allEmails.every((e) => !('data' in e)));
+  const problems = (await call('GET', '/admin/emails?status=problems', { token: adminToken })).body.emails;
+  check('Filter "problems" lists skipped/failed only', problems.every((e) => ['failed', 'skipped'].includes(e.status)));
+  const welcomeRow = mine('welcome')[0];
+  const resent = expect('Admin resends an e-mail', await call('POST', `/admin/emails/${welcomeRow.id}/resend`, { token: adminToken }), 200).email;
+  check('Resend counted and still not sent to a test address', resent?.id === welcomeRow.id && resent?.status === 'skipped' && resent?.error?.includes('test address'));
+  expect('Resend unknown e-mail -> 404', await call('POST', '/admin/emails/999999/resend', { token: adminToken }), 404);
+
+  console.log('\nPassword reset');
+  const serverLogText = () => (process.env.VEVA_TEST_SERVER_LOG && fs.existsSync(process.env.VEVA_TEST_SERVER_LOG) ? fs.readFileSync(process.env.VEVA_TEST_SERVER_LOG, 'utf8') : '');
+  const resetLinkFor = async (email) => {
+    for (let i = 0; i < 20; i += 1) {
+      const links = [...serverLogText().matchAll(/reset link for (\S+): \S+#token=([A-Za-z0-9_-]+)/g)].filter((m) => m[1] === email);
+      if (links.length) return links[links.length - 1][2];
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return '';
+  };
+  const unknown = expect('Forgot password, unknown e-mail -> 200', await call('POST', '/auth/forgot-password', { body: { email: `nobody${unique}@example.com` } }), 200);
+  const known = expect('Forgot password, known e-mail -> 200', await call('POST', '/auth/forgot-password', { body: { email: customerEmail } }), 200);
+  check('Same answer for known and unknown e-mails', unknown.message === known.message);
+  expect('Forgot password, invalid e-mail -> 400', await call('POST', '/auth/forgot-password', { body: { email: 'nope' } }), 400);
+  const token1 = await resetLinkFor(customerEmail);
+  check('Reset link created (development log)', token1.length === 43);
+  await new Promise((r) => setTimeout(r, 300));
+  const resetLogged = (await call('GET', '/admin/emails', { token: adminToken })).body.emails.find((e) => e.kind === 'password_reset' && e.to_email === customerEmail);
+  check('Password-reset e-mail logged', Boolean(resetLogged));
+  expect('Password-reset e-mail cannot be resent -> 400', await call('POST', `/admin/emails/${resetLogged?.id}/resend`, { token: adminToken }), 400);
+  expect('Reset with a wrong token -> 400', await call('POST', '/auth/reset-password', { body: { token: 'A'.repeat(43), password: 'brand-new-pass' } }), 400);
+  expect('Reset with a malformed token -> 400', await call('POST', '/auth/reset-password', { body: { token: 'short', password: 'brand-new-pass' } }), 400);
+  expect('Reset with a too short password -> 400', await call('POST', '/auth/reset-password', { body: { token: token1, password: '123' } }), 400);
+  // A second request makes the first link stop working.
+  await call('POST', '/auth/forgot-password', { body: { email: customerEmail } });
+  let token2 = '';
+  for (let i = 0; i < 20 && (!token2 || token2 === token1); i += 1) {
+    token2 = await resetLinkFor(customerEmail);
+    if (token2 === token1) await new Promise((r) => setTimeout(r, 200));
+  }
+  check('A new request gives a new link', token2 && token2 !== token1);
+  expect('The older link no longer works -> 400', await call('POST', '/auth/reset-password', { body: { token: token1, password: 'brand-new-pass' } }), 400);
+  // Make sure the session we have is older (in whole seconds) than the reset.
+  await new Promise((r) => setTimeout(r, 1100));
+  expect('Reset with the newest link -> 200', await call('POST', '/auth/reset-password', { body: { token: token2, password: 'brand-new-pass' } }), 200);
+  expect('The same link cannot be used twice -> 400', await call('POST', '/auth/reset-password', { body: { token: token2, password: 'another-pass' } }), 400);
+  expect('Session from before the reset -> 401', await call('GET', '/auth/me', { token: customerToken }), 401);
+  expect('Old password no longer works -> 401', await call('POST', '/auth/login', { body: { email: customerEmail, password: 'secret123' } }), 401);
+  const relogin = expect('New password works', await call('POST', '/auth/login', { body: { email: customerEmail, password: 'brand-new-pass' } }), 200);
+  expect('New session works', await call('GET', '/auth/me', { token: relogin.token }), 200);
+  // Per account: at most 3 links per hour (2 used above), from another client IP.
+  await call('POST', '/auth/forgot-password', { body: { email: customerEmail }, ip: '203.0.113.20' });
+  await call('POST', '/auth/forgot-password', { body: { email: customerEmail }, ip: '203.0.113.20' });
+  await new Promise((r) => setTimeout(r, 800));
+  const resetCount = [...serverLogText().matchAll(/reset link for (\S+):/g)].filter((m) => m[1] === customerEmail).length;
+  check('At most 3 reset links per account per hour', resetCount === 3, `got ${resetCount}`);
+  check('The reset link is never in email_log', !JSON.stringify((await call('GET', '/admin/emails', { token: adminToken })).body).includes('#token='));
+  // Per IP: 5 forgot-password requests per 15 minutes.
+  const fromOneIp = [];
+  for (let i = 0; i < 6; i += 1) {
+    fromOneIp.push((await call('POST', '/auth/forgot-password', { body: { email: `nobody${unique}@example.com` }, ip: '203.0.113.30' })).status);
+  }
+  check('Per IP: 5 requests allowed, the 6th -> 429', fromOneIp.join(',') === '200,200,200,200,200,429', fromOneIp.join(','));
+
   expect('Unknown route -> 404', await call('GET', '/nope'), 404);
 
   console.log(`\n${passed} passed, ${failed} failed`);

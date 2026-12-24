@@ -13,6 +13,7 @@
     "db:verify-backup": "node scripts/verifyBackup.js",
     "db:seed": "node scripts/seed.js",
     "db:copy-to-new": "node scripts/copyDatabase.js",
+    "email:preview": "node scripts/previewEmails.js",
     "test:email": "node scripts/testEmail.js",
     "test": "node scripts/runApiTests.js",
     "test:api": "node scripts/runApiTests.js"

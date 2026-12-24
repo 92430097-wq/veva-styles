@@ -3,7 +3,7 @@
  * Nothing here creates, drops or seeds tables (see db/init.js).
  */
 import app from './app.js';
-import config, { checkConfig } from './config/env.js';
+import config, { checkConfig, configWarnings } from './config/env.js';
 import { initDatabase } from './db/init.js';
 import pool from './db/pool.js';
 import { verifyEmailConfig } from './services/emailService.js';
@@ -15,6 +15,7 @@ const start = async () => {
     problems.forEach((p) => console.error(`  - ${p}`));
     process.exit(1);
   }
+  configWarnings().forEach((w) => console.warn(`[config] Warning: ${w}`));
 
   try {
     await initDatabase();
@@ -34,7 +35,7 @@ const start = async () => {
       process.exit(1);
     }
     console.log(`[server] Veva Styles API running on port ${config.port} (${config.nodeEnv})`);
-    // Check the SMTP login in the background (never blocks or crashes startup).
+    // Check the e-mail provider in the background (never blocks or crashes startup).
     verifyEmailConfig();
   });
 

@@ -30,6 +30,17 @@ export const signupRules = [
   phoneRule(),
 ];
 
+export const forgotPasswordRules = [emailRule()];
+
+export const resetPasswordRules = [
+  body('token')
+    .isString().withMessage('The reset link is incomplete. Please open the link from the e-mail again.')
+    .matches(/^[A-Za-z0-9_-]{43}$/).withMessage('The reset link is incomplete. Please open the link from the e-mail again.'),
+  body('password')
+    .isLength({ min: 6 }).withMessage('Password must be at least 6 characters long.')
+    .isLength({ max: 200 }).withMessage('Password is too long.'),
+];
+
 export const loginRules = [
   emailRule(),
   body('password').notEmpty().withMessage('Password is required.'),

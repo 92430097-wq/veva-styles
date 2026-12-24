@@ -46,8 +46,34 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # Real e-mail sending is configured in Phase 7 (HTTPS e-mail API;
-      # Render's free plan blocks SMTP).
+      # ---- Store email over HTTPS (Render's free plan blocks SMTP) ----
+      # gmail (Gmail API, OAuth2, gmail.send only) or brevo (later, own domain)
+      - key: EMAIL_PROVIDER
+        sync: false
+      # Gmail API: from Google Cloud (client) and the OAuth Playground (refresh token). Secrets.
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      # Brevo API key, only if EMAIL_PROVIDER=brevo. Secret.
+      - key: BREVO_API_KEY
+        sync: false
+      # Sender address (the Gmail account itself for gmail). Later e.g. orders@yourdomain.com.
+      - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_FROM_NAME
+        value: Veva Styles
+      # Replies go here (empty = EMAIL_FROM)
+      - key: EMAIL_REPLY_TO
+        sync: false
+      # Shown in the website footer; receives the "new order" email.
+      - key: STORE_EMAIL
+        sync: false
+      # Shown in the website footer and emails, e.g. Andaket, Akkar, Lebanon
+      - key: STORE_ADDRESS
+        sync: false
 
   # ---------- Store website (React static site) ----------
   - type: web

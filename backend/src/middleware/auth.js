@@ -37,13 +37,19 @@ export const authenticate = async (req, res, next) => {
 
   try {
     const { rows } = await query(
-      'SELECT id, name, email, phone, role, created_at FROM users WHERE id = $1 AND archived_at IS NULL',
+      `SELECT id, name, email, phone, role, created_at, password_changed_at
+         FROM users WHERE id = $1 AND archived_at IS NULL`,
       [payload.id]
     );
     if (rows.length === 0) {
       return next(ApiError.unauthorized('This account is no longer active.'));
     }
-    req.user = rows[0];
+    const { password_changed_at: changedAt, ...user } = rows[0];
+    // A session created before the last password reset no longer works.
+    if (changedAt && payload.iat < Math.floor(new Date(changedAt).getTime() / 1000)) {
+      return next(ApiError.unauthorized('Your password was changed. Please log in again.'));
+    }
+    req.user = user;
     return next();
   } catch (err) {
     return next(err);
