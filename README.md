@@ -205,6 +205,9 @@ Protected routes need the header `Authorization: Bearer <token>`.
 | POST | `/auth/signup` | Public | Create a customer account, returns `{ token, user }` |
 | POST | `/auth/login` | Public | Log in, returns `{ token, user }` |
 | GET | `/auth/me` | Logged in | Current user |
+| POST | `/auth/forgot-password` | Public | `{ email }`: emails a single-use reset link (60 min). Same answer for every address; max 3 links per account per hour, 5 requests per IP per 15 min |
+| POST | `/auth/reset-password` | Public | `{ token, password }`: sets the new password; sessions from before stop working |
+| GET | `/store` | Public | Store contact details for the footer (from `STORE_*` env variables) |
 | **Products** | | | |
 | GET | `/products?search=&category=&sort=&page=&limit=` | Public | List with search, filter, sort (`newest`, `oldest`, `price_asc`, `price_desc`, `name`) and pagination |
 | GET | `/products/:id` | Public | Product details |
@@ -232,6 +235,8 @@ Protected routes need the header `Authorization: Bearer <token>`.
 | DELETE | `/users/:id` | Admin | Delete user (not yourself) |
 | **Admin** | | | |
 | GET | `/admin/stats` | Admin | Totals, revenue, orders by status, low stock, recent orders, monthly revenue |
+| GET | `/admin/emails?status=&kind=&page=` | Admin | Every email the store tried to send (sent / failed / not sent) |
+| POST | `/admin/emails/:id/resend` | Admin | Send a logged email again (not password-reset emails) |
 
 **Error format:** `{ "error": "Message", "details": [{ "field": "email", "message": "..." }] }`
 
@@ -282,7 +287,27 @@ Open http://localhost:5173.
 cd backend
 npm test
 ```
-Creates a throwaway database `veva_test_<time>`, starts the API with e-mail and SMS disabled, runs about 100 API checks (auth, permissions, orders, stock, duplicate orders, archiving), then deletes the test database. Test accounts use `@example.com` addresses, which are never e-mailed.
+Creates a throwaway database `veva_test_<time>`, starts the API with email and SMS disabled, runs about 130 API checks (auth, password reset, permissions, orders, stock, duplicate orders, archiving, email log), then tests the Brevo code against a **fake Brevo server on this computer**, and deletes the test database. Test accounts use `@example.com` addresses, which are never emailed.
+
+---
+
+## Store email (Brevo)
+
+Production sends email through **Brevo's HTTPS API** (Render's free plan blocks SMTP).
+
+| Email | When | To |
+|---|---|---|
+| Welcome | signup | customer |
+| Order received | order placed | customer |
+| New order | order placed | `STORE_EMAIL` (admin) |
+| Order status changed | admin sets processing / shipped / delivered | customer |
+| Order cancelled | customer or admin cancels | customer |
+| Password reset | "Forgot your password?" | customer |
+
+- Every email has an HTML and a plain text version. Preview all of them without sending: `npm run email:preview` (opens nothing, writes `backend/email-previews/index.html`).
+- Emails are sent in the background: a failed email **never** blocks a signup or an order. Each attempt is logged in the `email_log` table; **Admin → Emails** shows sent / failed / not sent and has a **Resend** button. Password-reset links are single-use and are never stored, so they cannot be resent.
+- Settings (Render → veva-styles-api → Environment): `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `STORE_EMAIL`. Moving to your own domain later (e.g. `orders@yourdomain.com`) only means changing `EMAIL_FROM` / `EMAIL_REPLY_TO` and verifying the domain in Brevo.
+- On the laptop and in tests nothing is sent (`NOTIFY_MODE=log`): emails are only logged. `npm run test:email` checks the provider without sending; `npm run test:email -- --send` sends one test email to `DEV_EMAIL_ALLOWLIST` only.
 
 ---
 
@@ -304,7 +329,7 @@ Rules built into the code:
 - Placing an order carries a checkout id, so a double click or a retry while the server wakes up can never create two orders.
 
 ### Production backups (GitHub Actions → Backblaze B2)
-[.github/workflows/backup.yml](.github/workflows/backup.yml) runs every night. It dumps the Neon database, encrypts the dump (AES-256), restores it into a temporary PostgreSQL to prove it is complete, and uploads it to a private B2 bucket. The bucket is set to "Keep all versions", so backups are never deleted automatically (each one is small; B2 bills only above 10 GB). If a run fails, GitHub e-mails you.
+[.github/workflows/backup.yml](.github/workflows/backup.yml) runs every night. It dumps the Neon database, encrypts the dump (AES-256), restores it into a temporary PostgreSQL to prove it is complete, and uploads it to a private B2 bucket. The bucket is set to "Keep all versions", so backups are never deleted automatically (each one is small; B2 bills only above 10 GB). If a run fails, GitHub emails you.
 
 Production migrations run only by hand: **Actions → Migrate production database → Run workflow → type `MIGRATE`**. That workflow backs up, checks the backup, uploads it, then migrates.
 
@@ -329,7 +354,7 @@ The database is **Neon PostgreSQL** (region: AWS Europe Central 1, Frankfurt); t
 
 1. Render dashboard → **New → Blueprint** → select this repository.
 2. Fill in the values Render asks for:
-   - `veva-styles-api`: `DATABASE_URL` (Neon connection string), `FRONTEND_URL` (the static site URL), `API_URL` (the API URL), `ADMIN_EMAIL`, `ADMIN_PASSWORD` (12+ characters)
+   - `veva-styles-api`: `DATABASE_URL` (Neon connection string), `FRONTEND_URL` (the static site URL), `API_URL` (the API URL), `ADMIN_EMAIL`, `ADMIN_PASSWORD` (12+ characters); for email: `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `STORE_EMAIL`
    - `veva-styles`: `VITE_API_URL` (the API URL)
 3. The API refuses to start in production if `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` or `FRONTEND_URL` is missing or weak.
 

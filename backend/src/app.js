@@ -49,6 +49,13 @@ app.get('/', (req, res) => {
   res.json({ name: 'Veva Styles API', health: '/health' });
 });
 
+// ---------- Store details (footer contact info, from env; no database) ----------
+app.get('/api/store', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  const { name, email, phone, instagram, facebook, tiktok } = config.store;
+  res.json({ store: { name, email, phone, instagram, facebook, tiktok } });
+});
+
 // ---------- API routes ----------
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);

@@ -46,8 +46,21 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # Real e-mail sending is configured in Phase 7 (HTTPS e-mail API;
-      # Render's free plan blocks SMTP).
+      # ---- Store email (Brevo HTTPS API; Render's free plan blocks SMTP) ----
+      # Brevo API key (Brevo > SMTP & API > API keys). Secret.
+      - key: BREVO_API_KEY
+        sync: false
+      # Sender address, verified in Brevo. Later e.g. orders@yourdomain.com.
+      - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_FROM_NAME
+        value: Veva Styles
+      # Replies go here (empty = EMAIL_FROM)
+      - key: EMAIL_REPLY_TO
+        sync: false
+      # Shown in the website footer; receives the "new order" email.
+      - key: STORE_EMAIL
+        sync: false
 
   # ---------- Store website (React static site) ----------
   - type: web

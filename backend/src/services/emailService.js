@@ -1,149 +1,358 @@
 /**
- * E-mail notifications with nodemailer.
- * Optional: if SMTP_HOST / SMTP_USER / SMTP_PASS are empty, e-mails are skipped
- * (with a log line) and the app keeps working normally.
+ * Store e-mail: builds an e-mail from a template, decides whether it may be
+ * sent (services/deliveryGuard.js), sends it through the provider and writes
+ * the result to the email_log table, so the admin can see it and resend it.
+ *
+ * Providers (EMAIL_PROVIDER, see config/env.js):
+ *   - brevo: Brevo's HTTPS API (works on Render, whose free plan blocks SMTP)
+ *   - smtp:  nodemailer, for a laptop with an SMTP account
+ *   - none:  nothing is sent; e-mails are logged as "skipped"
+ *
+ * Never throws: an e-mail problem must never stop a signup or an order.
  */
 import nodemailer from 'nodemailer';
 import config from '../config/env.js';
+import { query } from '../db/pool.js';
 import { emailDecision } from './deliveryGuard.js';
+import { renderEmail, KIND_LABELS } from './emailTemplates.js';
 
-const { host, port, secure, user, pass, from } = config.smtp;
-const isEnabled = Boolean(host && user && pass);
+// BREVO_API_BASE lets the tests talk to a fake Brevo on this computer.
+// Ignored in production, so the real key can only ever go to api.brevo.com.
+const BREVO_BASE = (!config.isProduction && process.env.BREVO_API_BASE) || 'https://api.brevo.com';
+const BREVO_URL = `${BREVO_BASE}/v3/smtp/email`;
+const BREVO_ACCOUNT_URL = `${BREVO_BASE}/v3/account`;
+const TIMEOUT_MS = 15000;
 
-// Create the transporter once and reuse it.
-const transporter = isEnabled
-  ? nodemailer.createTransport({ host, port, secure, auth: { user, pass }, connectionTimeout: 15000 })
-  : null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const oneLine = (text, max = 300) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, max);
 
-/** Turn an SMTP error into one clear log line with a hint on how to fix it. */
-const describeError = (err) => {
-  const code = `${err.code || 'ERROR'}${err.responseCode ? ` ${err.responseCode}` : ''}`;
+/* ------------------------------------------------------------------ */
+/* Providers. Each returns { ok, messageId?, error?, retryable? }       */
+/* ------------------------------------------------------------------ */
+
+const sendWithBrevo = async ({ to, toName, subject, html, text, tags }) => {
+  const { brevoApiKey, fromEmail, fromName, replyTo } = config.email;
+  if (!brevoApiKey) return { ok: false, error: 'BREVO_API_KEY is not set', retryable: false, notConfigured: true };
+  if (!fromEmail) return { ok: false, error: 'EMAIL_FROM is not set', retryable: false, notConfigured: true };
+
+  let res;
+  try {
+    res = await fetch(BREVO_URL, {
+      method: 'POST',
+      headers: { 'api-key': brevoApiKey, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: { email: fromEmail, name: fromName.slice(0, 70) },
+        to: [{ email: to, ...(toName ? { name: String(toName).slice(0, 70) } : {}) }],
+        replyTo: { email: replyTo || fromEmail, name: fromName.slice(0, 70) },
+        subject,
+        htmlContent: html,
+        textContent: text,
+        tags,
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    return { ok: false, error: `Cannot reach Brevo (${err.name === 'TimeoutError' ? 'timeout' : err.message})`, retryable: true };
+  }
+
+  const body = await res.json().catch(() => ({}));
+  if (res.ok) return { ok: true, messageId: body.messageId || (body.messageIds || [])[0] || '' };
+
   let hint = '';
-  if (err.responseCode === 535 || err.code === 'EAUTH') {
-    hint = ' -> Login rejected. For Gmail, SMTP_PASS must be a 16-character App Password (https://myaccount.google.com/apppasswords), not your normal password.';
-  } else if (['ETIMEDOUT', 'ECONNREFUSED', 'ECONNECTION', 'ESOCKET'].includes(err.code)) {
-    hint = ' -> Cannot reach the SMTP server. Try SMTP_PORT=465 with SMTP_SECURE=true.';
+  if (res.status === 401) {
+    hint = /ip/i.test(body.message || '')
+      ? ' -> Brevo blocked the server IP: Brevo > Settings > Security > Authorised IPs, deactivate blocking for API keys.'
+      : ' -> BREVO_API_KEY is wrong or was deleted.';
+  } else if (res.status === 400 && /sender/i.test(body.message || '')) {
+    hint = ' -> EMAIL_FROM must be a verified sender in Brevo (Senders, Domains & Dedicated IPs > Senders).';
+  } else if (res.status === 402 || /credit/i.test(body.message || '')) {
+    hint = ' -> The Brevo daily limit or credits are used up.';
   }
-  return `[${code}] ${err.message.split('\n')[0]}${hint}`;
+  return {
+    ok: false,
+    error: `Brevo ${res.status} ${body.code || ''}: ${oneLine(body.message, 200)}${hint}`.replace(/\s+:/, ':'),
+    retryable: res.status === 429 || res.status >= 500,
+  };
 };
 
-/**
- * Called once at startup: logs clearly whether e-mail is enabled and whether
- * the SMTP login actually works, so a wrong password is visible immediately.
- */
-export const verifyEmailConfig = async () => {
-  if (config.notify.mode !== 'send') {
-    console.log('[email] LOG ONLY (NOTIFY_MODE=log): e-mails are written to the log, not sent.');
-    return false;
-  }
-  if (!isEnabled) {
-    console.log('[email] DISABLED: SMTP_HOST, SMTP_USER or SMTP_PASS is empty in .env.');
-    return false;
-  }
+let smtpTransport = null;
+const sendWithSmtp = async ({ to, subject, html, text }) => {
+  const { host, port, secure, user, pass, from } = config.smtp;
+  if (!host || !user || !pass) return { ok: false, error: 'SMTP is not configured', retryable: false, notConfigured: true };
+  smtpTransport ||= nodemailer.createTransport({ host, port, secure, auth: { user, pass }, connectionTimeout: TIMEOUT_MS });
+  const sender = config.email.fromEmail ? `"${config.email.fromName}" <${config.email.fromEmail}>` : from || user;
   try {
-    await transporter.verify();
-    console.log(`[email] ENABLED: logged in to ${host}:${port} as ${user}.`);
-    return true;
+    const info = await smtpTransport.sendMail({ from: sender, replyTo: config.email.replyTo || undefined, to, subject, html, text });
+    return { ok: true, messageId: info.messageId || '' };
   } catch (err) {
-    console.error(`[email] ENABLED but SMTP login FAILED for ${user} on ${host}:${port} ${describeError(err)}`);
-    return false;
+    const retryable = ['ETIMEDOUT', 'ECONNREFUSED', 'ECONNECTION', 'ESOCKET'].includes(err.code);
+    return { ok: false, error: `SMTP ${err.code || ''} ${err.responseCode || ''}: ${oneLine(err.message, 200)}`, retryable };
   }
 };
 
-/** Wrap content in a simple brown/beige branded layout. */
-const layout = (title, content) => `
-  <div style="font-family:Arial,sans-serif;background:#F5F0E6;padding:24px">
-    <div style="max-width:560px;margin:auto;background:#ffffff;border-radius:8px;overflow:hidden">
-      <div style="background:#2B1D14;color:#C8A97E;padding:20px;text-align:center">
-        <h1 style="margin:0;font-family:Georgia,serif">Veva Styles</h1>
-      </div>
-      <div style="padding:24px;color:#2B1D14">
-        <h2 style="margin-top:0">${title}</h2>
-        ${content}
-      </div>
-      <div style="background:#E8DCC4;color:#3E2723;padding:12px;text-align:center;font-size:12px">
-        Men's fashion, crafted with character.
-      </div>
-    </div>
-  </div>`;
+const PROVIDERS = { brevo: sendWithBrevo, smtp: sendWithSmtp };
+
+/** Send once, retry once after 2 s if the error is temporary. */
+const sendWithRetry = async (message) => {
+  const provider = PROVIDERS[config.email.provider];
+  if (!provider) return { ok: false, error: `No e-mail provider (EMAIL_PROVIDER=${config.email.provider})`, notConfigured: true, attempts: 0 };
+  let result = await provider(message);
+  let attempts = 1;
+  if (!result.ok && result.retryable) {
+    await sleep(2000);
+    result = await provider(message);
+    attempts = 2;
+  }
+  return { ...result, attempts };
+};
+
+/* ------------------------------------------------------------------ */
+/* email_log                                                           */
+/* ------------------------------------------------------------------ */
+
+const insertLog = async ({ kind, to, subject, userId, orderId, data }) => {
+  try {
+    const { rows } = await query(
+      `INSERT INTO email_log (kind, to_email, subject, user_id, order_id, data)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [kind, to, subject, userId || null, orderId || null, JSON.stringify(data || {})]
+    );
+    return rows[0].id;
+  } catch (err) {
+    console.error(`[email] Could not write email_log (${err.message}); sending anyway.`);
+    return null;
+  }
+};
+
+const updateLog = async (id, { status, error = null, messageId = null, attempts = 0 }) => {
+  if (!id) return null;
+  try {
+    const { rows } = await query(
+      `UPDATE email_log
+          SET status = $2::varchar,
+              error = $3::text,
+              provider = $4::varchar,
+              provider_message_id = COALESCE($5::text, provider_message_id),
+              attempts = attempts + $6::int,
+              last_attempt_at = CASE WHEN $6::int > 0 THEN NOW() ELSE last_attempt_at END,
+              sent_at = CASE WHEN $2::varchar = 'sent' THEN NOW() ELSE sent_at END
+        WHERE id = $1
+        RETURNING *`,
+      [id, status, error, config.email.provider, messageId, attempts]
+    );
+    return rows[0];
+  } catch (err) {
+    console.error(`[email] Could not update email_log #${id}: ${err.message}`);
+    return null;
+  }
+};
 
 /**
- * Send an e-mail. Never throws: failures are logged so a broken SMTP server
- * can never break signup or checkout.
+ * Render, check, send, log. `data` is what the template needs; `stored` is
+ * what is saved in email_log to send it again later (defaults to `data`;
+ * the password-reset link is never stored).
+ * Returns the email_log row (or a plain object if logging failed).
  */
-export const sendEmail = async ({ to, subject, html }) => {
+const deliver = async ({ kind, to, toName, userId, orderId, data, stored = data, logId = null }) => {
+  const label = KIND_LABELS[kind] || kind;
+  let email;
+  try {
+    email = renderEmail(kind, data);
+  } catch (err) {
+    console.error(`[email] FAILED to build "${label}" for ${to}: ${err.message}`);
+    return null;
+  }
+
+  const id = logId || (await insertLog({ kind, to, subject: email.subject, userId, orderId, data: stored }));
   const decision = emailDecision(to);
+
   if (!decision.send) {
-    console.log(`[email] Not sent (${decision.reason}): "${subject}" to ${to}`);
-    return false;
+    console.log(`[email] Not sent (${decision.reason}): "${email.subject}" to ${to}`);
+    // On the laptop and in tests the reset link must still be usable.
+    if (kind === 'password_reset' && !config.isProduction) {
+      console.log(`[email] (development only) reset link for ${to}: ${data.link}`);
+    }
+    return (await updateLog(id, { status: 'skipped', error: decision.reason })) || { id, status: 'skipped' };
   }
-  if (!isEnabled) {
-    console.log(`[email] Skipped "${subject}" to ${to} (SMTP not configured)`);
-    return false;
-  }
-  try {
-    const info = await transporter.sendMail({ from, to, subject, html });
-    console.log(`[email] Sent "${subject}" to ${to} (${info.response})`);
-    return true;
-  } catch (err) {
-    console.error(`[email] FAILED "${subject}" to ${to} ${describeError(err)}`);
-    return false;
-  }
-};
 
-const money = (value) => `$${Number(value).toFixed(2)}`;
-
-/** Escape user-provided text before putting it inside HTML (prevents HTML injection). */
-const esc = (text = '') =>
-  String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-
-export const sendWelcomeEmail = (user) =>
-  sendEmail({
-    to: user.email,
-    subject: 'Welcome to Veva Styles',
-    html: layout(
-      `Welcome, ${esc(user.name)}!`,
-      `<p>Your account has been created. Discover our latest shirts, jackets, shoes and accessories.</p>
-       <p>Thank you for joining us.</p>`
-    ),
+  const result = await sendWithRetry({
+    to,
+    toName,
+    subject: email.subject,
+    html: email.html,
+    text: email.text,
+    tags: [kind],
   });
 
-export const sendOrderConfirmationEmail = (user, order, items) => {
-  const rows = items
-    .map(
-      (item) => `<tr>
-        <td style="padding:6px 0">${esc(item.name)}${item.size ? ` (${esc(item.size)})` : ''} × ${item.quantity}</td>
-        <td style="padding:6px 0;text-align:right">${money(item.unit_price * item.quantity)}</td>
-      </tr>`
-    )
-    .join('');
+  if (result.ok) {
+    console.log(`[email] Sent "${email.subject}" to ${to} (${config.email.provider} ${result.messageId || ''})`.trim());
+    return (await updateLog(id, { status: 'sent', messageId: result.messageId, attempts: result.attempts })) || { id, status: 'sent' };
+  }
 
-  return sendEmail({
+  const status = result.notConfigured ? 'skipped' : 'failed';
+  console.error(`[email] ${status === 'failed' ? 'FAILED' : 'Not sent'} "${email.subject}" to ${to}: ${result.error}`);
+  return (await updateLog(id, { status, error: result.error, attempts: result.attempts })) || { id, status };
+};
+
+/** Background wrapper: never throws, never delays the API response. */
+export const deliverInBackground = (args) => {
+  Promise.resolve()
+    .then(() => deliver(args))
+    .catch((err) => console.error(`[email] Unexpected error: ${err.message}`));
+};
+
+/* ------------------------------------------------------------------ */
+/* The store's e-mails                                                 */
+/* ------------------------------------------------------------------ */
+
+/** Order snapshot for e-mails (what the customer bought, at that moment). */
+export const orderSnapshot = (order, items = []) => ({
+  order: {
+    id: order.id,
+    total: Number(order.total),
+    status: order.status,
+    shipping_address: order.shipping_address,
+    phone: order.phone || '',
+    created_at: order.created_at,
+  },
+  items: items.map((i) => ({
+    name: i.name || i.product_name,
+    size: i.size || '',
+    quantity: Number(i.quantity),
+    unit_price: Number(i.unit_price),
+  })),
+});
+
+export const sendWelcomeEmail = (user) =>
+  deliver({ kind: 'welcome', to: user.email, toName: user.name, userId: user.id, data: { name: user.name } });
+
+export const sendOrderReceivedEmail = (user, order, items) =>
+  deliver({
+    kind: 'order_received',
     to: user.email,
-    subject: `Order #${order.id} confirmed`,
-    html: layout(
-      `Thank you for your order, ${esc(user.name)}!`,
-      `<p>We received your order <strong>#${order.id}</strong> and will start preparing it soon.</p>
-       <table style="width:100%;border-collapse:collapse">${rows}
-         <tr><td style="padding-top:12px;border-top:1px solid #E8DCC4"><strong>Total</strong></td>
-             <td style="padding-top:12px;border-top:1px solid #E8DCC4;text-align:right"><strong>${money(order.total)}</strong></td></tr>
-       </table>
-       <p>Shipping to: ${esc(order.shipping_address)}</p>`
-    ),
+    toName: user.name,
+    userId: user.id,
+    orderId: order.id,
+    data: { name: user.name, ...orderSnapshot(order, items) },
+  });
+
+export const sendAdminNewOrderEmail = (user, order, items) => {
+  if (!config.store.email) {
+    console.log(`[email] No STORE_EMAIL: the store was not e-mailed about order #${order.id}.`);
+    return null;
+  }
+  return deliver({
+    kind: 'admin_new_order',
+    to: config.store.email,
+    toName: config.store.name,
+    userId: user.id,
+    orderId: order.id,
+    data: { customer: { name: user.name, email: user.email, phone: user.phone || '' }, ...orderSnapshot(order, items) },
   });
 };
 
 export const sendOrderStatusEmail = (user, order) =>
-  sendEmail({
+  deliver({
+    kind: 'order_status',
     to: user.email,
-    subject: `Order #${order.id} is now ${order.status}`,
-    html: layout(
-      'Your order has been updated',
-      `<p>Hi ${esc(user.name)}, the status of your order <strong>#${order.id}</strong> is now
-       <strong style="text-transform:capitalize">${order.status}</strong>.</p>`
-    ),
+    toName: user.name,
+    userId: user.id,
+    orderId: order.id,
+    data: { name: user.name, status: order.status, ...orderSnapshot(order) },
   });
+
+export const sendOrderCancelledEmail = (user, order, items, cancelledBy) =>
+  deliver({
+    kind: 'order_cancelled',
+    to: user.email,
+    toName: user.name,
+    userId: user.id,
+    orderId: order.id,
+    data: { name: user.name, cancelledBy, ...orderSnapshot(order, items) },
+  });
+
+/** The link is passed to the template but NOT stored in email_log. */
+export const sendPasswordResetEmail = (user, link, minutes) =>
+  deliver({
+    kind: 'password_reset',
+    to: user.email,
+    toName: user.name,
+    userId: user.id,
+    data: { name: user.name, link, minutes },
+    stored: { name: user.name, minutes },
+  });
+
+/* ------------------------------------------------------------------ */
+/* Admin: resend                                                       */
+/* ------------------------------------------------------------------ */
+
+export class ResendError extends Error {}
+
+/** Send an e-mail from email_log again, with the content saved at the time. */
+export const resendEmail = async (id) => {
+  const { rows } = await query('SELECT * FROM email_log WHERE id = $1', [id]);
+  const row = rows[0];
+  if (!row) throw new ResendError('not_found');
+  if (row.kind === 'password_reset') throw new ResendError('password_reset');
+  return deliver({
+    kind: row.kind,
+    to: row.to_email,
+    userId: row.user_id,
+    orderId: row.order_id,
+    data: row.data,
+    logId: row.id,
+  });
+};
+
+/* ------------------------------------------------------------------ */
+/* Provider check (startup and npm run test:email)                     */
+/* ------------------------------------------------------------------ */
+
+/** Checks the provider settings without sending anything. { ok, message } */
+export const checkProvider = async () => {
+  const { provider, brevoApiKey, fromEmail } = config.email;
+  if (provider === 'brevo') {
+    if (!brevoApiKey) return { ok: false, message: 'BREVO_API_KEY is empty.' };
+    try {
+      const res = await fetch(BREVO_ACCOUNT_URL, {
+        headers: { 'api-key': brevoApiKey, accept: 'application/json' },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) return { ok: true, message: `Brevo API key works. Sender: ${fromEmail || '(EMAIL_FROM not set!)'}` };
+      const ipHint = /ip/i.test(body.message || '')
+        ? ' -> Brevo blocked this IP: Settings > Security > Authorised IPs, deactivate blocking for API keys.'
+        : '';
+      return { ok: false, message: `Brevo rejected the API key (${res.status}): ${oneLine(body.message, 200)}${ipHint}` };
+    } catch (err) {
+      return { ok: false, message: `Cannot reach Brevo: ${err.message}` };
+    }
+  }
+  if (provider === 'smtp') {
+    const { host, port, user, pass, secure } = config.smtp;
+    if (!host || !user || !pass) return { ok: false, message: 'SMTP_HOST, SMTP_USER or SMTP_PASS is empty.' };
+    try {
+      smtpTransport ||= nodemailer.createTransport({ host, port, secure, auth: { user, pass }, connectionTimeout: TIMEOUT_MS });
+      await smtpTransport.verify();
+      return { ok: true, message: `SMTP login OK on ${host}:${port}.` };
+    } catch (err) {
+      return { ok: false, message: `SMTP login FAILED on ${host}:${port}: ${oneLine(err.message, 200)}` };
+    }
+  }
+  return { ok: false, message: `No e-mail provider (EMAIL_PROVIDER=${provider}). Set BREVO_API_KEY.` };
+};
+
+/** Send one already-built message, bypassing email_log (only for npm run test:email -- --send). */
+export const sendDirect = (message) => sendWithRetry(message);
+
+/** Logs once at startup whether e-mail will really be sent. Never throws. */
+export const verifyEmailConfig = async () => {
+  if (config.notify.mode !== 'send') {
+    console.log('[email] LOG ONLY (NOTIFY_MODE=log): e-mails are written to the log and email_log, not sent.');
+    return false;
+  }
+  const { ok, message } = await checkProvider();
+  if (ok) console.log(`[email] ENABLED (${config.email.provider}): ${message}`);
+  else console.error(`[email] NOT WORKING (${config.email.provider}): ${message} E-mails will be logged as failed/skipped and can be resent from Admin > Emails.`);
+  return ok;
+};

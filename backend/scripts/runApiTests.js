@@ -8,12 +8,15 @@
  *  2. Applies the migrations and the sample products.
  *  3. Starts the API on port 5055 with NOTIFY_MODE=log and every SMTP / Twilio
  *     setting emptied, so no e-mail or SMS can leave this computer.
- *  4. Runs scripts/smokeTest.js against it.
+ *  4. Runs scripts/smokeTest.js against it, then scripts/testBrevoMock.js
+ *     (the Brevo code against a fake Brevo server on this computer).
  *  5. Fails if the server log shows any message that was really sent.
  *  6. Stops the server and drops the test database, so no test users or
  *     orders are left behind (even when a test fails).
  */
 import 'dotenv/config';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -46,6 +49,9 @@ const testEnv = {
   NOTIFY_MODE: 'log',
   DEV_EMAIL_ALLOWLIST: 'nobody@example.com',
   SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', SMTP_FROM: '',
+  EMAIL_PROVIDER: 'none', BREVO_API_KEY: '',
+  EMAIL_FROM: 'store-test@example.com', STORE_EMAIL: 'store-test@example.com',
+  STORE_PHONE: '', STORE_INSTAGRAM_URL: '', STORE_FACEBOOK_URL: '', STORE_TIKTOK_URL: '',
   TWILIO_ACCOUNT_SID: '', TWILIO_AUTH_TOKEN: '', TWILIO_FROM_NUMBER: '',
   ADMIN_NAME: 'Test Admin',
   ADMIN_EMAIL: 'test-admin@example.com',
@@ -53,6 +59,9 @@ const testEnv = {
   JWT_SECRET: crypto.randomBytes(32).toString('hex'),
   SMOKE_API_URL: `http://localhost:${PORT}`,
   VEVA_TEST_RUN: '1',
+  // The server log is mirrored here so the test can read the development-only
+  // password-reset link (never printed in production).
+  VEVA_TEST_SERVER_LOG: path.join(os.tmpdir(), `veva-test-server-${Date.now()}.log`),
 };
 
 const prepareDatabase = async () => {
@@ -114,12 +123,21 @@ const main = async () => {
     await prepareDatabase();
 
     server = spawn(process.execPath, ['src/server.js'], { cwd: BACKEND, env: testEnv });
-    server.stdout.on('data', (d) => (serverLog += d));
-    server.stderr.on('data', (d) => (serverLog += d));
+    const mirror = (d) => {
+      serverLog += d;
+      fs.appendFileSync(testEnv.VEVA_TEST_SERVER_LOG, d);
+    };
+    server.stdout.on('data', mirror);
+    server.stderr.on('data', mirror);
     await waitForHealth();
 
     const tests = spawn(process.execPath, ['scripts/smokeTest.js'], { cwd: BACKEND, env: testEnv, stdio: 'inherit' });
     exitCode = await new Promise((resolve) => tests.on('close', resolve));
+
+    // Brevo code against a fake Brevo server on this computer (same test database).
+    const brevo = spawn(process.execPath, ['scripts/testBrevoMock.js'], { cwd: BACKEND, env: testEnv, stdio: 'inherit' });
+    const brevoCode = await new Promise((resolve) => brevo.on('close', resolve));
+    if (brevoCode !== 0) exitCode = 1;
 
     const sent = serverLog.split('\n').filter((l) => /\[(email|sms)\] Sent/.test(l));
     const logged = serverLog.split('\n').filter((l) => /\[(email|sms)\] Not sent/.test(l)).length;
@@ -137,6 +155,7 @@ const main = async () => {
     if (server) server.kill();
     await sleep(500);
     await dropDatabase().catch((err) => console.error(`[test] Could not drop ${testDb}: ${err.message}`));
+    fs.rmSync(testEnv.VEVA_TEST_SERVER_LOG, { force: true });
     console.log(`[test] Test database ${testDb} removed.`);
   }
   process.exit(exitCode);

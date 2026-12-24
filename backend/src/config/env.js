@@ -45,6 +45,13 @@ if (!isProduction && !frontendUrls.includes('http://localhost:5173')) {
   frontendUrls.push('http://localhost:5173', 'http://127.0.0.1:5173');
 }
 
+const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+const emailProvider = (
+  process.env.EMAIL_PROVIDER ||
+  (process.env.BREVO_API_KEY ? 'brevo' : smtpConfigured ? 'smtp' : 'none')
+).trim().toLowerCase();
+const emailFrom = (process.env.EMAIL_FROM || process.env.STORE_EMAIL || '').trim().toLowerCase();
+
 const config = {
   nodeEnv,
   isProduction,
@@ -85,14 +92,38 @@ const config = {
     devAllowlist: toList(process.env.DEV_EMAIL_ALLOWLIST || 'elyasemaan285@gmail.com').map((e) => e.toLowerCase()),
   },
 
-  // Optional e-mail notifications (nodemailer). Leave empty to disable.
+  // Store details shown to customers (website footer, e-mails).
+  // STORE_EMAIL also receives the "new order" e-mail for the admin.
+  store: {
+    name: process.env.STORE_NAME || 'Veva Styles',
+    email: (process.env.STORE_EMAIL || '').trim().toLowerCase(),
+    phone: (process.env.STORE_PHONE || '').trim(),
+    instagram: (process.env.STORE_INSTAGRAM_URL || '').trim(),
+    facebook: (process.env.STORE_FACEBOOK_URL || '').trim(),
+    tiktok: (process.env.STORE_TIKTOK_URL || '').trim(),
+  },
+
+  // Outgoing e-mail. Changing the sender later (e.g. orders@yourdomain.com)
+  // only needs EMAIL_FROM / EMAIL_REPLY_TO to change.
+  //   EMAIL_PROVIDER = brevo (HTTPS API, works on Render) | smtp | none
+  //   Default: brevo if BREVO_API_KEY is set, else smtp if SMTP is set, else none.
+  email: {
+    provider: emailProvider,
+    brevoApiKey: (process.env.BREVO_API_KEY || '').trim(),
+    fromEmail: emailFrom,
+    fromName: process.env.EMAIL_FROM_NAME || 'Veva Styles',
+    replyTo: (process.env.EMAIL_REPLY_TO || emailFrom).trim().toLowerCase(),
+  },
+
+  // Optional SMTP (nodemailer), used only when EMAIL_PROVIDER=smtp.
+  // Render's free plan blocks SMTP ports, so production uses Brevo.
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: Number(process.env.SMTP_PORT) || 587,
     secure: process.env.SMTP_SECURE === 'true',
     user: process.env.SMTP_USER || '',
     pass: process.env.SMTP_PASS || '',
-    from: process.env.SMTP_FROM || 'Veva Styles <no-reply@vevastyles.com>',
+    from: process.env.SMTP_FROM || '',
   },
 
   // Optional SMS notifications (Twilio REST API). Leave empty to disable.
@@ -132,6 +163,23 @@ export const checkConfig = () => {
   }
 
   return problems;
+};
+
+/** Problems that do NOT stop the server (e-mail must never block the store). */
+export const configWarnings = () => {
+  const warnings = [];
+  const { email, store, notify } = config;
+  if (!['brevo', 'smtp', 'none'].includes(email.provider)) {
+    warnings.push(`EMAIL_PROVIDER "${email.provider}" is unknown (use brevo, smtp or none): no e-mail will be sent.`);
+  }
+  if (isProduction && notify.mode === 'send') {
+    if (email.provider === 'none') warnings.push('No e-mail provider: set BREVO_API_KEY. E-mails are logged as "skipped" and can be resent from Admin > Emails.');
+    if (email.provider === 'brevo' && !email.brevoApiKey) warnings.push('EMAIL_PROVIDER=brevo but BREVO_API_KEY is empty.');
+    if (email.provider === 'smtp') warnings.push('EMAIL_PROVIDER=smtp: Render\'s free plan blocks SMTP. Use Brevo (BREVO_API_KEY).');
+    if (!email.fromEmail) warnings.push('EMAIL_FROM is not set (the sender address).');
+    if (!store.email) warnings.push('STORE_EMAIL is not set: the admin gets no "new order" e-mail and the footer shows no e-mail.');
+  }
+  return warnings;
 };
 
 export default config;
