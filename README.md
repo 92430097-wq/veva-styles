@@ -287,13 +287,13 @@ Open http://localhost:5173.
 cd backend
 npm test
 ```
-Creates a throwaway database `veva_test_<time>`, starts the API with email and SMS disabled, runs about 130 API checks (auth, password reset, permissions, orders, stock, duplicate orders, archiving, email log), then tests the Brevo code against a **fake Brevo server on this computer**, and deletes the test database. Test accounts use `@example.com` addresses, which are never emailed.
+Creates a throwaway database `veva_test_<time>`, starts the API with email and SMS disabled, runs about 130 API checks (auth, password reset, permissions, orders, stock, duplicate orders, archiving, email log), then tests the Gmail and Brevo code against **fake Google and Brevo servers on this computer**, and deletes the test database. Test accounts use `@example.com` addresses, which are never emailed.
 
 ---
 
-## Store email (Brevo)
+## Store email (Gmail API)
 
-Production sends email through **Brevo's HTTPS API** (Render's free plan blocks SMTP).
+Production sends email through the **Gmail API over HTTPS** with OAuth2 and only the `gmail.send` permission (Render's free plan blocks SMTP). `EMAIL_PROVIDER=gmail` or `brevo` chooses the provider; Brevo stays available for when the store has its own domain.
 
 | Email | When | To |
 |---|---|---|
@@ -306,7 +306,10 @@ Production sends email through **Brevo's HTTPS API** (Render's free plan blocks 
 
 - Every email has an HTML and a plain text version. Preview all of them without sending: `npm run email:preview` (opens nothing, writes `backend/email-previews/index.html`).
 - Emails are sent in the background: a failed email **never** blocks a signup or an order. Each attempt is logged in the `email_log` table; **Admin → Emails** shows sent / failed / not sent and has a **Resend** button. Password-reset links are single-use and are never stored, so they cannot be resent.
-- Settings (Render → veva-styles-api → Environment): `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `STORE_EMAIL`. Moving to your own domain later (e.g. `orders@yourdomain.com`) only means changing `EMAIL_FROM` / `EMAIL_REPLY_TO` and verifying the domain in Brevo.
+- Settings (Render → veva-styles-api → Environment): `EMAIL_PROVIDER=gmail`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `STORE_EMAIL`, `STORE_ADDRESS`. The three `GMAIL_*` values are secrets: only in Render, never in git or on the laptop.
+- The Google Cloud app must be **published (In production)**; in "Testing" Google expires the refresh token after 7 days.
+- Daily limit: a personal Gmail account can send about 500 emails a day. The store stops at `GMAIL_DAILY_LIMIT` (default 400) per 24 hours; emails over the limit are marked failed and can be resent later. Admin → Emails shows the count and a red warning if the limit is reached, if Google access was revoked, or if the Google settings are wrong.
+- Moving to your own domain later (e.g. `orders@yourdomain.com`): verify the domain in Brevo, then set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY` and `EMAIL_FROM` / `EMAIL_REPLY_TO`. No code change.
 - On the laptop and in tests nothing is sent (`NOTIFY_MODE=log`): emails are only logged. `npm run test:email` checks the provider without sending; `npm run test:email -- --send` sends one test email to `DEV_EMAIL_ALLOWLIST` only.
 
 ---

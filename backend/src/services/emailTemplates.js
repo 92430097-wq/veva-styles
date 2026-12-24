@@ -107,8 +107,8 @@ const infoBox = (lines) => `
 const infoText = (lines) => lines.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n');
 
 const footerContact = () => {
-  const { email, phone } = config.store;
-  return [email, phone].filter(Boolean).join(' · ');
+  const { address, email, phone } = config.store;
+  return [address, email, phone].filter(Boolean).join(' · ');
 };
 
 /** The common frame around every email. `preheader` is the preview line shown in the inbox list. */

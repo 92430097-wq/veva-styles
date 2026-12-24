@@ -52,8 +52,8 @@ app.get('/', (req, res) => {
 // ---------- Store details (footer contact info, from env; no database) ----------
 app.get('/api/store', (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
-  const { name, email, phone, instagram, facebook, tiktok } = config.store;
-  res.json({ store: { name, email, phone, instagram, facebook, tiktok } });
+  const { name, address, email, phone, instagram, facebook, tiktok } = config.store;
+  res.json({ store: { name, address, email, phone, instagram, facebook, tiktok } });
 });
 
 // ---------- API routes ----------

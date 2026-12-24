@@ -82,8 +82,19 @@ export default function ManageEmails() {
       </div>
       <p className="small text-muted mb-3">
         Last 7 days: {week.sent || 0} sent, {week.failed || 0} failed, {week.skipped || 0} not sent.
-        {' '}"Sent" means the email provider accepted it; check Brevo's logs to see if it was delivered.
+        {data.usage?.provider === 'gmail' && (
+          <> Sent through Gmail in the last 24 hours: <strong>{data.usage.sentLast24h} of {data.usage.dailyLimit}</strong>.</>
+        )}
+        {' '}"Sent" means {data.usage?.provider === 'gmail' ? 'Gmail' : 'the email provider'} accepted it
+        {data.usage?.provider === 'gmail' ? ' (you can see it in your Gmail "Sent" folder).' : '.'}
       </p>
+      {data.providerProblem && (
+        <div className="alert alert-danger" role="alert">
+          <i className="bi bi-exclamation-octagon me-2" />
+          <strong>Emails are not going out.</strong> {data.providerProblem.error}
+          <div className="small mt-1">Since {formatDateTime(data.providerProblem.created_at)}. After fixing it, use <strong>Resend</strong> on the failed emails.</div>
+        </div>
+      )}
 
       {error && <div className="alert alert-danger">{error}</div>}
       {loading ? (

@@ -161,22 +161,22 @@ const run = async () => {
   console.log('\nOrders (customer)');
   expect('Order with no size -> 400', await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 1 }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 1 }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   }), 400);
   expect('Order more than stock -> 400', await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 6, size: 'M' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 6, size: 'M' }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   }), 400);
   expect('Quantity 0 -> 400', await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 0, size: 'M' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 0, size: 'M' }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   }), 400);
   const order = expect('Create order', await call('POST', '/orders', {
     token: customerToken,
     body: {
       // unit_price is ignored by the server; it uses the database price (30)
       items: [{ product_id: product.id, quantity: 2, size: 'M', unit_price: 0.01 }],
-      shipping_address: '123 Main St, Beirut',
+      shipping_address: '123 Main Road, Halba, Akkar',
       phone: '+96170000000',
     },
   }), 201).order;
@@ -203,7 +203,7 @@ const run = async () => {
   const requestId = crypto.randomUUID();
   const orderBody = {
     items: [{ product_id: product.id, quantity: 1, size: 'S' }],
-    shipping_address: '123 Main St, Beirut',
+    shipping_address: '123 Main Road, Halba, Akkar',
     phone: '+96170000000',
     client_request_id: requestId,
   };
@@ -227,7 +227,7 @@ const run = async () => {
   console.log('\nOrders (admin)');
   const order2 = (await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 1, size: 'L' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 1, size: 'L' }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   })).body.order;
   expect('Admin lists all orders', await call('GET', '/orders', { token: adminToken }), 200);
   expect('Admin filters orders by status', await call('GET', '/orders?status=pending', { token: adminToken }), 200);
@@ -295,7 +295,7 @@ const run = async () => {
   check('Old product link still works and says archived', Boolean(archivedProduct?.archived_at));
   expect('Ordering an archived product -> 400', await call('POST', '/orders', {
     token: customerToken,
-    body: { items: [{ product_id: product.id, quantity: 1, size: 'M' }], shipping_address: '123 Main St, Beirut', phone: '+96170000000' },
+    body: { items: [{ product_id: product.id, quantity: 1, size: 'M' }], shipping_address: '123 Main Road, Halba, Akkar', phone: '+96170000000' },
   }), 400);
   expect('Restore product', await call('PATCH', `/products/${product.id}/restore`, { token: adminToken }), 200);
   const restoredList = (await call('GET', `/products?search=${encodeURIComponent(`Test Shirt ${unique}`)}`)).body.products;
@@ -316,6 +316,7 @@ const run = async () => {
   const storeInfo = expect('GET /api/store', await call('GET', '/store'), 200).store;
   check('Store e-mail comes from STORE_EMAIL', storeInfo?.email === 'store-test@example.com', JSON.stringify(storeInfo));
   check('No made-up phone number', storeInfo?.phone === '');
+  check('Store address comes from STORE_ADDRESS', storeInfo?.address === 'Andaket, Akkar, Lebanon');
 
   console.log('\nE-mail log (nothing is really sent in tests)');
   // E-mails are written in the background: give them a moment.

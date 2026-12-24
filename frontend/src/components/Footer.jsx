@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { storeApi } from '../api/api';
 
 /**
- * Contact details come from the server (STORE_EMAIL, STORE_PHONE and the
+ * Contact details come from the server (STORE_ADDRESS, STORE_EMAIL, STORE_PHONE and the
  * STORE_*_URL social links), so the footer never shows an address or number
  * that does not exist. Anything not set is simply not shown.
  */
@@ -51,7 +51,9 @@ export default function Footer() {
           <div className="col-6 col-md-4">
             <h5>Contact</h5>
             <ul className="list-unstyled small">
-              <li className="mb-1"><i className="bi bi-geo-alt me-2" />Beirut, Lebanon</li>
+              {store?.address && (
+                <li className="mb-1"><i className="bi bi-geo-alt me-2" />{store.address}</li>
+              )}
               {store?.email && (
                 <li className="mb-1">
                   <i className="bi bi-envelope me-2" />

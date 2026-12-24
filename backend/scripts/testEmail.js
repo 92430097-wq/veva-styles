@@ -2,7 +2,7 @@
  * Checks the e-mail settings and, only when asked, sends ONE test e-mail to
  * the store owner's address.
  *
- *   npm run test:email              check the provider (Brevo key or SMTP login), send nothing
+ *   npm run test:email              check the provider (Google access, Brevo key or SMTP login), send nothing
  *   npm run test:email -- --send    also send one "Welcome" e-mail to the first address
  *                                   in DEV_EMAIL_ALLOWLIST (elyasemaan285@gmail.com)
  *
@@ -24,6 +24,11 @@ console.log(`  EMAIL_FROM      = ${fromName} <${fromEmail || '(empty)'}>`);
 console.log(`  EMAIL_REPLY_TO  = ${replyTo || '(empty)'}`);
 console.log(`  STORE_EMAIL     = ${config.store.email || '(empty)'}`);
 if (provider === 'brevo') console.log(`  BREVO_API_KEY   = ${hidden(brevoApiKey)}`);
+if (provider === 'gmail') {
+  console.log(`  GMAIL_CLIENT_ID     = ${hidden(config.email.gmail.clientId)}`);
+  console.log(`  GMAIL_CLIENT_SECRET = ${hidden(config.email.gmail.clientSecret)}`);
+  console.log(`  GMAIL_REFRESH_TOKEN = ${hidden(config.email.gmail.refreshToken)}`);
+}
 if (provider === 'smtp') {
   console.log(`  SMTP_HOST       = ${config.smtp.host || '(empty)'}:${config.smtp.port}`);
   console.log(`  SMTP_USER       = ${config.smtp.user || '(empty)'}`);

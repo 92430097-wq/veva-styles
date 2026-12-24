@@ -4,7 +4,9 @@
  * the result to the email_log table, so the admin can see it and resend it.
  *
  * Providers (EMAIL_PROVIDER, see config/env.js):
- *   - brevo: Brevo's HTTPS API (works on Render, whose free plan blocks SMTP)
+ *   - gmail: Gmail API over HTTPS with OAuth2 (permission gmail.send only);
+ *            works on Render, whose free plan blocks SMTP
+ *   - brevo: Brevo's HTTPS API (for a later own domain)
  *   - smtp:  nodemailer, for a laptop with an SMTP account
  *   - none:  nothing is sent; e-mails are logged as "skipped"
  *
@@ -90,7 +92,172 @@ const sendWithSmtp = async ({ to, subject, html, text }) => {
   }
 };
 
-const PROVIDERS = { brevo: sendWithBrevo, smtp: sendWithSmtp };
+/* ---------- Gmail API (HTTPS + OAuth2, permission gmail.send only) ---------- */
+
+// GOOGLE_API_BASE lets the tests talk to a fake Google on this computer.
+// Ignored in production, so the real tokens can only ever go to Google.
+const GOOGLE_FAKE = !config.isProduction && process.env.GOOGLE_API_BASE;
+const GOOGLE_TOKEN_URL = GOOGLE_FAKE ? `${GOOGLE_FAKE}/token` : 'https://oauth2.googleapis.com/token';
+const GMAIL_SEND_URL = GOOGLE_FAKE
+  ? `${GOOGLE_FAKE}/gmail/v1/users/me/messages/send`
+  : 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+
+// Error texts start with these words so Admin > Emails can show a warning.
+export const PROBLEM_PREFIXES = ['Google access revoked:', 'Gmail daily limit reached:', 'Google settings wrong:'];
+
+// Builds the complete message (headers, plain text + HTML) in memory only:
+// this nodemailer transport never connects anywhere.
+const mimeBuilder = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'unix' });
+
+let gmailAccess = { token: '', expiresAt: 0 };
+
+/** A short-lived access token from the refresh token (cached ~1 hour). */
+const getGmailAccessToken = async ({ force = false } = {}) => {
+  if (!force && gmailAccess.token && Date.now() < gmailAccess.expiresAt - 60_000) {
+    return { ok: true, token: gmailAccess.token };
+  }
+  const { clientId, clientSecret, refreshToken } = config.email.gmail;
+  const missing = [['GMAIL_CLIENT_ID', clientId], ['GMAIL_CLIENT_SECRET', clientSecret], ['GMAIL_REFRESH_TOKEN', refreshToken]]
+    .filter(([, v]) => !v).map(([k]) => k);
+  if (missing.length) return { ok: false, error: `${missing.join(', ')} not set`, notConfigured: true };
+
+  let res;
+  try {
+    res = await fetch(GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    return { ok: false, error: `Cannot reach Google (${err.name === 'TimeoutError' ? 'timeout' : err.message})`, retryable: true };
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    gmailAccess = { token: '', expiresAt: 0 };
+    if (body.error === 'invalid_grant') {
+      return {
+        ok: false,
+        error: 'Google access revoked: the refresh token was revoked or has expired (invalid_grant). ' +
+          'Create a new refresh token and put it in GMAIL_REFRESH_TOKEN on Render, then resend the failed emails.',
+      };
+    }
+    if (['invalid_client', 'unauthorized_client'].includes(body.error)) {
+      return {
+        ok: false,
+        error: `Google settings wrong: GMAIL_CLIENT_ID or GMAIL_CLIENT_SECRET is not accepted (${body.error}). ` +
+          'Copy them again from Google Cloud > Clients.',
+      };
+    }
+    return {
+      ok: false,
+      error: `Google sign-in error ${res.status} ${body.error || ''}: ${oneLine(body.error_description, 200)}`,
+      retryable: res.status >= 500,
+    };
+  }
+  if (body.scope && !String(body.scope).split(' ').includes(GMAIL_SCOPE)) {
+    return {
+      ok: false,
+      error: 'Google settings wrong: the refresh token was not created with the gmail.send permission. Create it again with that permission only.',
+    };
+  }
+  gmailAccess = { token: body.access_token, expiresAt: Date.now() + (Number(body.expires_in) || 3600) * 1000 };
+  return { ok: true, token: gmailAccess.token };
+};
+
+/** How many emails Gmail accepted from this store in the last 24 hours. */
+export const gmailSentLast24h = async () => {
+  const { rows } = await query(
+    "SELECT COUNT(*)::int AS n FROM email_log WHERE provider = 'gmail' AND status = 'sent' AND sent_at > NOW() - INTERVAL '24 hours'"
+  );
+  return rows[0].n;
+};
+
+const describeGmailError = (status, body) => {
+  const err = body.error || {};
+  const reasons = (err.errors || []).map((e) => e.reason);
+  const message = oneLine(err.message, 200);
+  if (reasons.includes('dailyLimitExceeded') || /daily|sending limit/i.test(message)) {
+    return {
+      error: `Gmail daily limit reached: Google refused to send more today ("${message}"). ` +
+        'Sending works again within 24 hours; then resend the failed emails here.',
+      retryable: false,
+    };
+  }
+  if (status === 403 && (reasons.includes('insufficientPermissions') || /scope|permission/i.test(message))) {
+    return { error: `Google settings wrong: the token is missing the gmail.send permission ("${message}").`, retryable: false };
+  }
+  const code = reasons[0] || err.status || '';
+  return { error: `Gmail ${status}${code ? ` ${code}` : ''}: ${message}`, retryable: status === 429 || status >= 500 };
+};
+
+const sendWithGmail = async ({ to, toName, subject, html, text, tags }) => {
+  const { fromEmail, fromName, replyTo, gmail } = config.email;
+  if (!fromEmail) return { ok: false, error: 'EMAIL_FROM is not set', notConfigured: true };
+
+  // Our own daily cap, so Google's limit is never hit by surprise.
+  try {
+    const sent = await gmailSentLast24h();
+    if (sent >= gmail.dailyLimit) {
+      return {
+        ok: false,
+        error: `Gmail daily limit reached: ${sent} emails were sent in the last 24 hours (limit GMAIL_DAILY_LIMIT=${gmail.dailyLimit}). ` +
+          'Resend this email here later.',
+      };
+    }
+  } catch (err) {
+    console.error(`[email] Could not count today's Gmail emails (${err.message}); sending anyway.`);
+  }
+
+  let raw;
+  try {
+    const built = await mimeBuilder.sendMail({
+      from: { name: fromName, address: fromEmail },
+      to: toName ? { name: String(toName), address: to } : to,
+      replyTo: replyTo || fromEmail,
+      subject,
+      text,
+      html,
+      headers: tags?.length ? { 'X-Veva-Email': tags.join(',') } : {},
+    });
+    raw = built.message.toString('base64url');
+  } catch (err) {
+    return { ok: false, error: `Could not build the email: ${err.message}` };
+  }
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const access = await getGmailAccessToken({ force: attempt > 0 });
+    if (!access.ok) return access;
+    let res;
+    try {
+      res = await fetch(GMAIL_SEND_URL, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${access.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ raw }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (err) {
+      return { ok: false, error: `Cannot reach Gmail (${err.name === 'TimeoutError' ? 'timeout' : err.message})`, retryable: true };
+    }
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) return { ok: true, messageId: body.id || '' };
+    // An expired access token: get a fresh one once and try again.
+    if (res.status === 401 && attempt === 0) {
+      gmailAccess = { token: '', expiresAt: 0 };
+      continue;
+    }
+    return { ok: false, ...describeGmailError(res.status, body) };
+  }
+  return { ok: false, error: 'Gmail refused the access token twice', retryable: false };
+};
+
+const PROVIDERS = { gmail: sendWithGmail, brevo: sendWithBrevo, smtp: sendWithSmtp };
 
 /** Send once, retry once after 2 s if the error is temporary. */
 const sendWithRetry = async (message) => {
@@ -311,6 +478,17 @@ export const resendEmail = async (id) => {
 /** Checks the provider settings without sending anything. { ok, message } */
 export const checkProvider = async () => {
   const { provider, brevoApiKey, fromEmail } = config.email;
+  if (provider === 'gmail') {
+    const access = await getGmailAccessToken({ force: true });
+    if (!access.ok) return { ok: false, message: access.error };
+    let usage = '';
+    try {
+      usage = ` Sent in the last 24 h: ${await gmailSentLast24h()} of ${config.email.gmail.dailyLimit}.`;
+    } catch {
+      // no database (e.g. npm run test:email): skip the count
+    }
+    return { ok: true, message: `Google access works (gmail.send). Sender: ${fromEmail || '(EMAIL_FROM not set!)'}.${usage}` };
+  }
   if (provider === 'brevo') {
     if (!brevoApiKey) return { ok: false, message: 'BREVO_API_KEY is empty.' };
     try {

@@ -8,8 +8,8 @@
  *  2. Applies the migrations and the sample products.
  *  3. Starts the API on port 5055 with NOTIFY_MODE=log and every SMTP / Twilio
  *     setting emptied, so no e-mail or SMS can leave this computer.
- *  4. Runs scripts/smokeTest.js against it, then scripts/testBrevoMock.js
- *     (the Brevo code against a fake Brevo server on this computer).
+ *  4. Runs scripts/smokeTest.js against it, then scripts/testEmailProviders.js
+ *     (the Gmail and Brevo code against fake Google/Brevo servers on this computer).
  *  5. Fails if the server log shows any message that was really sent.
  *  6. Stops the server and drops the test database, so no test users or
  *     orders are left behind (even when a test fails).
@@ -49,9 +49,9 @@ const testEnv = {
   NOTIFY_MODE: 'log',
   DEV_EMAIL_ALLOWLIST: 'nobody@example.com',
   SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', SMTP_FROM: '',
-  EMAIL_PROVIDER: 'none', BREVO_API_KEY: '',
+  EMAIL_PROVIDER: 'none', BREVO_API_KEY: '', GMAIL_CLIENT_ID: '', GMAIL_CLIENT_SECRET: '', GMAIL_REFRESH_TOKEN: '',
   EMAIL_FROM: 'store-test@example.com', STORE_EMAIL: 'store-test@example.com',
-  STORE_PHONE: '', STORE_INSTAGRAM_URL: '', STORE_FACEBOOK_URL: '', STORE_TIKTOK_URL: '',
+  STORE_ADDRESS: 'Andaket, Akkar, Lebanon', STORE_PHONE: '', STORE_INSTAGRAM_URL: '', STORE_FACEBOOK_URL: '', STORE_TIKTOK_URL: '',
   TWILIO_ACCOUNT_SID: '', TWILIO_AUTH_TOKEN: '', TWILIO_FROM_NUMBER: '',
   ADMIN_NAME: 'Test Admin',
   ADMIN_EMAIL: 'test-admin@example.com',
@@ -134,8 +134,8 @@ const main = async () => {
     const tests = spawn(process.execPath, ['scripts/smokeTest.js'], { cwd: BACKEND, env: testEnv, stdio: 'inherit' });
     exitCode = await new Promise((resolve) => tests.on('close', resolve));
 
-    // Brevo code against a fake Brevo server on this computer (same test database).
-    const brevo = spawn(process.execPath, ['scripts/testBrevoMock.js'], { cwd: BACKEND, env: testEnv, stdio: 'inherit' });
+    // Gmail and Brevo code against fake servers on this computer (same test database).
+    const brevo = spawn(process.execPath, ['scripts/testEmailProviders.js'], { cwd: BACKEND, env: testEnv, stdio: 'inherit' });
     const brevoCode = await new Promise((resolve) => brevo.on('close', resolve));
     if (brevoCode !== 0) exitCode = 1;
 

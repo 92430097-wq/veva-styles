@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 // Use the production look (links to the live site) for the preview.
 process.env.FRONTEND_URL ||= 'https://veva-styles.onrender.com';
 process.env.STORE_EMAIL ||= 'elyasemaan285@gmail.com';
+process.env.STORE_ADDRESS ||= 'Andaket, Akkar, Lebanon';
 
 const { renderEmail, KIND_LABELS, esc } = await import('../src/services/emailTemplates.js');
 
@@ -31,7 +32,7 @@ const order = {
   id: 1024,
   total: 193.8,
   status: 'pending',
-  shipping_address: 'Hamra Street, Building 12, 3rd floor, Beirut',
+  shipping_address: 'Main Road, near the church, Andaket, Akkar',
   phone: '+961 70 123 456',
 };
 const name = 'Karim Haddad';

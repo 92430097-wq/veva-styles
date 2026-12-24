@@ -48,7 +48,9 @@ if (!isProduction && !frontendUrls.includes('http://localhost:5173')) {
 const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 const emailProvider = (
   process.env.EMAIL_PROVIDER ||
-  (process.env.BREVO_API_KEY ? 'brevo' : smtpConfigured ? 'smtp' : 'none')
+  (process.env.GMAIL_REFRESH_TOKEN ? 'gmail'
+    : process.env.BREVO_API_KEY ? 'brevo'
+      : smtpConfigured ? 'smtp' : 'none')
 ).trim().toLowerCase();
 const emailFrom = (process.env.EMAIL_FROM || process.env.STORE_EMAIL || '').trim().toLowerCase();
 
@@ -97,6 +99,7 @@ const config = {
   store: {
     name: process.env.STORE_NAME || 'Veva Styles',
     email: (process.env.STORE_EMAIL || '').trim().toLowerCase(),
+    address: (process.env.STORE_ADDRESS || '').trim(),
     phone: (process.env.STORE_PHONE || '').trim(),
     instagram: (process.env.STORE_INSTAGRAM_URL || '').trim(),
     facebook: (process.env.STORE_FACEBOOK_URL || '').trim(),
@@ -105,11 +108,22 @@ const config = {
 
   // Outgoing e-mail. Changing the sender later (e.g. orders@yourdomain.com)
   // only needs EMAIL_FROM / EMAIL_REPLY_TO to change.
-  //   EMAIL_PROVIDER = brevo (HTTPS API, works on Render) | smtp | none
-  //   Default: brevo if BREVO_API_KEY is set, else smtp if SMTP is set, else none.
+  //   EMAIL_PROVIDER = gmail (Gmail API over HTTPS, OAuth2, gmail.send only)
+  //                  | brevo (Brevo HTTPS API) | smtp | none
+  //   Render's free plan blocks SMTP, so production uses gmail or brevo.
+  //   Default: gmail if GMAIL_REFRESH_TOKEN is set, else brevo if BREVO_API_KEY
+  //   is set, else smtp if SMTP is set, else none.
   email: {
     provider: emailProvider,
     brevoApiKey: (process.env.BREVO_API_KEY || '').trim(),
+    gmail: {
+      clientId: (process.env.GMAIL_CLIENT_ID || '').trim(),
+      clientSecret: (process.env.GMAIL_CLIENT_SECRET || '').trim(),
+      refreshToken: (process.env.GMAIL_REFRESH_TOKEN || '').trim(),
+      // Our own cap, below Google's limit for a personal Gmail account
+      // (about 500 per day), counted over the last 24 hours.
+      dailyLimit: Number(process.env.GMAIL_DAILY_LIMIT) || 400,
+    },
     fromEmail: emailFrom,
     fromName: process.env.EMAIL_FROM_NAME || 'Veva Styles',
     replyTo: (process.env.EMAIL_REPLY_TO || emailFrom).trim().toLowerCase(),
@@ -169,13 +183,17 @@ export const checkConfig = () => {
 export const configWarnings = () => {
   const warnings = [];
   const { email, store, notify } = config;
-  if (!['brevo', 'smtp', 'none'].includes(email.provider)) {
-    warnings.push(`EMAIL_PROVIDER "${email.provider}" is unknown (use brevo, smtp or none): no e-mail will be sent.`);
+  if (!['gmail', 'brevo', 'smtp', 'none'].includes(email.provider)) {
+    warnings.push(`EMAIL_PROVIDER "${email.provider}" is unknown (use gmail, brevo, smtp or none): no email will be sent.`);
   }
   if (isProduction && notify.mode === 'send') {
-    if (email.provider === 'none') warnings.push('No e-mail provider: set BREVO_API_KEY. E-mails are logged as "skipped" and can be resent from Admin > Emails.');
+    if (email.provider === 'none') warnings.push('No email provider: set EMAIL_PROVIDER=gmail and the GMAIL_* variables. Emails are logged as "skipped" and can be resent from Admin > Emails.');
+    if (email.provider === 'gmail') {
+      const missing = ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN'].filter((k) => !(process.env[k] || '').trim());
+      if (missing.length) warnings.push(`EMAIL_PROVIDER=gmail but ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} empty.`);
+    }
     if (email.provider === 'brevo' && !email.brevoApiKey) warnings.push('EMAIL_PROVIDER=brevo but BREVO_API_KEY is empty.');
-    if (email.provider === 'smtp') warnings.push('EMAIL_PROVIDER=smtp: Render\'s free plan blocks SMTP. Use Brevo (BREVO_API_KEY).');
+    if (email.provider === 'smtp') warnings.push('EMAIL_PROVIDER=smtp: Render\'s free plan blocks SMTP. Use EMAIL_PROVIDER=gmail.');
     if (!email.fromEmail) warnings.push('EMAIL_FROM is not set (the sender address).');
     if (!store.email) warnings.push('STORE_EMAIL is not set: the admin gets no "new order" e-mail and the footer shows no e-mail.');
   }

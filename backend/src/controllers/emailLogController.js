@@ -3,7 +3,8 @@
  */
 import { query } from '../db/pool.js';
 import ApiError from '../utils/ApiError.js';
-import { resendEmail, ResendError } from '../services/emailService.js';
+import config from '../config/env.js';
+import { resendEmail, ResendError, PROBLEM_PREFIXES, gmailSentLast24h } from '../services/emailService.js';
 import { KIND_LABELS } from '../services/emailTemplates.js';
 
 const PAGE_SIZE = 25;
@@ -40,8 +41,24 @@ export const listEmails = async (req, res) => {
     ),
   ]);
 
+  // A provider problem (Google access revoked, daily limit, wrong settings)
+  // is shown as a warning until an email is sent successfully again.
+  const problem = await query(
+    `SELECT error, created_at FROM email_log
+      WHERE status = 'failed' AND (${PROBLEM_PREFIXES.map((_, i) => `error LIKE $${i + 1}`).join(' OR ')})
+        AND created_at > COALESCE((SELECT MAX(sent_at) FROM email_log WHERE status = 'sent'), 'epoch')
+        AND created_at > NOW() - INTERVAL '7 days'
+      ORDER BY created_at DESC LIMIT 1`,
+    PROBLEM_PREFIXES.map((p) => `${p}%`)
+  );
+  const usage = config.email.provider === 'gmail'
+    ? { provider: 'gmail', sentLast24h: await gmailSentLast24h(), dailyLimit: config.email.gmail.dailyLimit }
+    : { provider: config.email.provider };
+
   const total = count.rows[0].n;
   res.json({
+    providerProblem: problem.rows[0] || null,
+    usage,
     emails: list.rows,
     kinds: KIND_LABELS,
     lastSevenDays: Object.fromEntries(summary.rows.map((r) => [r.status, r.n])),

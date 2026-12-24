@@ -46,11 +46,21 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # ---- Store email (Brevo HTTPS API; Render's free plan blocks SMTP) ----
-      # Brevo API key (Brevo > SMTP & API > API keys). Secret.
+      # ---- Store email over HTTPS (Render's free plan blocks SMTP) ----
+      # gmail (Gmail API, OAuth2, gmail.send only) or brevo (later, own domain)
+      - key: EMAIL_PROVIDER
+        sync: false
+      # Gmail API: from Google Cloud (client) and the OAuth Playground (refresh token). Secrets.
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      # Brevo API key, only if EMAIL_PROVIDER=brevo. Secret.
       - key: BREVO_API_KEY
         sync: false
-      # Sender address, verified in Brevo. Later e.g. orders@yourdomain.com.
+      # Sender address (the Gmail account itself for gmail). Later e.g. orders@yourdomain.com.
       - key: EMAIL_FROM
         sync: false
       - key: EMAIL_FROM_NAME
@@ -60,6 +70,9 @@ services:
         sync: false
       # Shown in the website footer; receives the "new order" email.
       - key: STORE_EMAIL
+        sync: false
+      # Shown in the website footer and emails, e.g. Andaket, Akkar, Lebanon
+      - key: STORE_ADDRESS
         sync: false
 
   # ---------- Store website (React static site) ----------
